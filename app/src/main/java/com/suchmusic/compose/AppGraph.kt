@@ -1,0 +1,77 @@
+package com.suchmusic.compose
+
+import android.content.Context
+import com.suchmusic.compose.data.net.GdStudioApi
+import com.suchmusic.compose.data.net.HttpFetcher
+import com.suchmusic.compose.data.net.NeteaseApi
+import com.suchmusic.compose.data.net.UrlHttpFetcher
+import com.suchmusic.compose.data.repo.MusicRepository
+import com.suchmusic.compose.data.repo.NeteaseRepository
+import com.suchmusic.compose.data.store.LibraryStore
+import com.suchmusic.compose.data.store.SettingsStore
+import com.suchmusic.compose.data.store.SharedPrefsStore
+import com.suchmusic.compose.media.AndroidAudioFocus
+import com.suchmusic.compose.media.ArtworkLoader
+import com.suchmusic.compose.media.MediaPlayerEngine
+import com.suchmusic.compose.media.PlaybackService
+import com.suchmusic.compose.media.PlayerController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/**
+ * 手动依赖容器（Application 级单例）。
+ *
+ * 只持有真正需要跨页面/跨进程存活的东西：设置、音乐库、网络仓储、封面缓存、播放器。
+ * 页面状态一律由 Composable 内的 `remember { XxxState(...) }` 持有。
+ */
+class AppGraph(context: Context) {
+
+    val appContext: Context = context.applicationContext
+
+    private val prefs = SharedPrefsStore(appContext)
+
+    val settingsStore: SettingsStore = SettingsStore(prefs)
+    val libraryStore: LibraryStore = LibraryStore(prefs)
+
+    private val http: HttpFetcher = UrlHttpFetcher()
+    private val api: NeteaseApi = NeteaseApi(http)
+    private val mirror: GdStudioApi = GdStudioApi(http)
+
+    val repository: MusicRepository = NeteaseRepository(api, mirror)
+
+    val artworkLoader: ArtworkLoader = ArtworkLoader(
+        context = appContext,
+        http = http,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    )
+
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    val playerController: PlayerController = PlayerController(
+        repo = repository,
+        library = libraryStore,
+        settings = settingsStore,
+        engine = MediaPlayerEngine(appContext),
+        focus = AndroidAudioFocus(appContext),
+        scope = mainScope,
+    ).apply {
+        onPlaybackStarted = { PlaybackService.start(appContext) }
+        onPlaybackStopped = { PlaybackService.stop(appContext) }
+    }
+
+    init {
+        // 设置页切换均衡器预设后实时应用到当前音频会话
+        mainScope.launch {
+            settingsStore.state
+                .map { it.eqPreset }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { preset -> playerController.applyEqualizer(preset) }
+        }
+    }
+}

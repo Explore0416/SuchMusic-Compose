@@ -1,0 +1,22 @@
+[versions]
+agp = "9.5.3"
+kotlin = "2.5.0"
+nexioui = "0.1.11"
+activityCompose = "1.13.0"
+coroutines = "1.11.0"
+junit = "4.13.2"
+orgJson = "20231013"
+
+[libraries]
+nexioui = { module = "com.github.HaoZai000.NexioUI:nexioui", version.ref = "nexioui" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+# 仅测试：真 org.json（android.jar 里的是 stub）+ coroutines 测试调度器
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+junit = { module = "junit:junit", version.ref = "junit" }
+org-json = { module = "org.json:json", version.ref = "orgJson" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

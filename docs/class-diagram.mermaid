@@ -1,0 +1,299 @@
+classDiagram
+    direction LR
+
+    class Song {
+        +String id
+        +String name
+        +String artist
+        +String album
+        +String? coverUrl
+        +Long durationMs
+        +SongSource source
+        +Int? fee
+        +key: String
+        +isVip: Boolean
+    }
+
+    class SongSource <<enum>> {
+        Netease
+        Kugou
+        Local
+        +String code
+        +String label
+    }
+
+    class SearchPage {
+        +List~Song~ items
+        +Int total
+        +Int offset
+        +Int limit
+        +nextOffset: Int
+        +hasMore: Boolean
+    }
+
+    class PlaylistSummary {
+        +String id
+        +String name
+        +String? coverUrl
+        +Int trackCount
+        +String? updateFrequency
+    }
+
+    class PlaylistDetail {
+        +String id
+        +String name
+        +String? coverUrl
+        +List~Song~ tracks
+    }
+
+    class LyricLine {
+        +Long timeMs
+        +String text
+    }
+
+    class Lyrics {
+        +List~LyricLine~ lines
+        +Map~Long,String~ translated
+        +isEmpty: Boolean
+        +indexAt(positionMs: Long) Int
+    }
+
+    class AppSettings {
+        +ThemeMode themeMode
+        +NexioMaterialLevel materialLevel
+        +Boolean dynamicColor
+        +SongSource source
+        +List~String~ searchHistory
+        +Int eqPreset
+        +Float volumeBoost
+        +String? loggedInNickname
+    }
+
+    class ThemeMode <<enum>> {
+        System
+        Light
+        Dark
+    }
+
+    class SettingsStore {
+        -SharedPreferences prefs
+        -MutableStateFlow~AppSettings~ _state
+        +StateFlow~AppSettings~ state
+        +update(transform) Unit
+        +addSearchHistory(keyword: String) Unit
+    }
+
+    class HttpFetcher {
+        <<interface>>
+        +get(url, headers) String
+        +postForm(url, form, headers) String
+        +resolveRedirect(url, headers) String?
+    }
+
+    class UrlConnectionFetcher {
+        -Int connectTimeoutMs
+        -Int readTimeoutMs
+        +get(url, headers) String
+        +postForm(url, form, headers) String
+        +resolveRedirect(url, headers) String?
+    }
+
+    class NeteaseApi {
+        -HttpFetcher http
+        +search(keyword, offset, limit) SearchPage
+        +hotSearches() List~String~
+        +topLists() List~PlaylistSummary~
+        +playlistDetail(id) PlaylistDetail
+        +songDetails(ids) List~Song~
+        +lyricText(id) Pair
+        +outerUrl(id) String?
+        +enhanceUrl(id) String?
+    }
+
+    class NeteaseJson {
+        <<object>>
+        +parseCloudSearch(json, offset, limit) SearchPage
+        +parseSearchWeb(json, offset, limit) SearchPage
+        +parseHotSearch(json) List~String~
+        +parseTopLists(json) List~PlaylistSummary~
+        +parsePlaylistDetail(json) PlaylistDetail
+        +parseSongDetails(json) List~Song~
+        +parseLyrics(json) Pair
+        +normalizeUrl(raw) String?
+    }
+
+    class GdStudioApi {
+        -HttpFetcher http
+        +url(id) String?
+        +lyric(id) String?
+        +search(keyword) List~Song~
+    }
+
+    class MusicRepository {
+        <<interface>>
+        +search(keyword, offset, limit) Result~SearchPage~
+        +hotSearches() Result~List~
+        +topLists(limit) Result~List~
+        +hotSongs(limit) Result~List~
+        +playlistDetail(id) Result~PlaylistDetail~
+        +songDetail(id) Result~Song~
+        +resolvePlayUrl(song) Result~String~
+        +lyrics(song) Result~Lyrics~
+    }
+
+    class NeteaseMusicRepository {
+        -NeteaseApi api
+        -GdStudioApi mirror
+        +resolvePlayUrl(song) Result~String~
+        +lyrics(song) Result~Lyrics~
+    }
+
+    class LrcParser {
+        <<object>>
+        +parse(lrc) List~LyricLine~
+        +parseTranslation(tlyric, main) Map~Long,String~
+    }
+
+    class PlayMode <<enum>> {
+        Sequential
+        RepeatAll
+        RepeatOne
+        Shuffle
+    }
+
+    class PlayerState {
+        +Song? current
+        +List~Song~ queue
+        +Int index
+        +Boolean isPlaying
+        +Boolean isBuffering
+        +Long positionMs
+        +Long durationMs
+        +PlayMode mode
+        +Lyrics lyrics
+        +String? error
+        +hasSong: Boolean
+        +progress: Float
+    }
+
+    class AudioPlayer {
+        <<interface>>
+        +setSource(url: String) Unit
+        +prepare(onPrepared, onError) Unit
+        +start() Unit
+        +pause() Unit
+        +stop() Unit
+        +seekTo(positionMs: Long) Unit
+        +release() Unit
+        +positionMs: Long
+        +durationMs: Long
+    }
+
+    class MediaAudioPlayer {
+        -MediaPlayer? player
+        +setSource(url: String) Unit
+        +prepare(onPrepared, onError) Unit
+        +start() Unit
+        +pause() Unit
+        +seekTo(positionMs: Long) Unit
+    }
+
+    class PlayerController {
+        <<interface>>
+        +state: StateFlow~PlayerState~
+        +playQueue(songs, startIndex) Unit
+        +toggle() Unit
+        +playNext() Unit
+        +playPrevious() Unit
+        +seekTo(positionMs: Long) Unit
+        +setMode(mode) Unit
+        +removeAt(index) Unit
+        +clearQueue() Unit
+        +release() Unit
+    }
+
+    class DefaultPlayerController {
+        -AudioPlayer audio
+        -MusicRepository repo
+        -CoroutineScope scope
+        -Job? loadJob
+        +state: StateFlow~PlayerState~
+        +playQueue(songs, startIndex) Unit
+        -loadCurrent() Unit
+    }
+
+    class AppContainer {
+        +SettingsStore settingsStore
+        +MusicRepository repository
+        +PlayerController player
+        +CoroutineScope scope
+    }
+
+    class NavController {
+        +SnapshotStateList~AppRoute~ routes
+        +NavStackDirection direction
+        +AppRoute? lastPopped
+        +push(route) Unit
+        +pop() Boolean
+    }
+
+    class AppRoute {
+        <<sealed>>
+        +key: String
+    }
+
+    class SuchMusicTheme {
+        <<composable>>
+        +SuchMusicTheme(settings, content)
+    }
+
+    class DynamicColor {
+        +deriveScheme(base, seed, isDark) NexioColorScheme
+        +rememberDynamicSeed(enabled) Color?
+    }
+
+    class LoadState~T~ {
+        <<sealed>>
+    }
+
+    class LoadStateHost {
+        <<composable>>
+        +LoadStateHost(state, onRetry, isEmpty, emptyText, content)
+    }
+
+    Song --> SongSource
+    SearchPage "1" o-- "*" Song
+    PlaylistDetail "1" o-- "*" Song
+    PlaylistSummary ..> PlaylistDetail
+    Lyrics "1" o-- "*" LyricLine
+    AppSettings --> ThemeMode
+    AppSettings --> SongSource
+    SettingsStore "1" *-- "1" AppSettings
+
+    UrlConnectionFetcher ..|> HttpFetcher
+    NeteaseApi --> HttpFetcher
+    NeteaseApi ..> NeteaseJson
+    GdStudioApi --> HttpFetcher
+    NeteaseMusicRepository ..|> MusicRepository
+    NeteaseMusicRepository --> NeteaseApi
+    NeteaseMusicRepository --> GdStudioApi
+    NeteaseMusicRepository ..> MusicRepository
+    NeteaseApi ..> SearchPage
+    NeteaseApi ..> PlaylistDetail
+
+    LrcParser ..> LyricLine
+    MediaAudioPlayer ..|> AudioPlayer
+    DefaultPlayerController ..|> PlayerController
+    DefaultPlayerController --> AudioPlayer
+    DefaultPlayerController --> MusicRepository
+    DefaultPlayerController --> PlayerState
+    PlayerController ..> PlayerState
+
+    AppContainer --> SettingsStore
+    AppContainer --> MusicRepository
+    AppContainer --> PlayerController
+
+    NavController "1" o-- "*" AppRoute
+    SuchMusicTheme --> AppSettings
+    SuchMusicTheme --> DynamicColor
+    LoadStateHost ..> LoadState

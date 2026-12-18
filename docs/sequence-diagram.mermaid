@@ -1,0 +1,73 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant MA as MainActivity
+    participant AC as AppContainer
+    participant ST as SettingsStore
+    participant TH as SuchMusicTheme
+    participant HS as HomeState
+    participant REP as NeteaseMusicRepository
+    participant API as NeteaseApi
+    participant NET as music.163.com
+    participant PC as DefaultPlayerController
+    participant AP as MediaAudioPlayer
+    participant MB as MiniPlayerBar
+    participant PS as PlayerScreen
+
+    %% ---------- A. 冷启动 → 首页 ----------
+    U->>MA: 点击图标（冷启动）
+    MA->>AC: (SuchMusicApp.onCreate) container
+    AC->>ST: read() → StateFlow<AppSettings>
+    MA->>MA: enableEdgeToEdge()
+    MA->>TH: setContent { SuchMusicTheme(settings) }
+    TH->>TH: dark = themeMode ?: isSystemInDarkTheme()
+    TH->>TH: SideEffect { NexioMaterial.level = Liquid }
+    TH->>HS: 首帧 → remember HomeState
+    HS->>REP: hotSongs(20) / topLists(8)
+    par 榜单列表
+        REP->>API: topLists()
+        API->>NET: GET /api/toplist (Cookie os=pc; NMTID=1)
+        NET-->>API: JSON list[]
+    and 热歌
+        REP->>API: playlistDetail("19723756")
+        API->>NET: GET /api/playlist/detail?id=19723756
+        NET-->>API: JSON result.tracks[100]
+    end
+    API-->>REP: List<PlaylistSummary> / List<Song>
+    REP-->>HS: Result.success
+    HS-->>U: LoadState.Success 渲染 / Failure 显式重试
+
+    %% ---------- B. 搜索分页（文字流程，非消息） ----------
+    %% InputField.onQueryChange → SearchState.onQueryChanged(q)
+    %%   → debounce(350ms) → resetSearch()：取消在飞请求，offset = 0
+    %% onSearch(q) → 写历史（去重置顶，≤10 条）→ loadNext()
+    %% loadNext(): repo.search(q, offset = items.size, limit = 20)
+    %%   → 按 song.key 去重后 append → hasMore = page.hasMore
+    %% 触底条件: lastVisible >= items.lastIndex - 3 && hasMore && !loading
+    %% 到底: hasMore == false → 列表尾部显示「没有更多了」
+
+    %% ---------- C. 点击播放 → 迷你条 → 播放页 ----------
+    U->>HS: 点某首歌
+    HS->>PC: playQueue(results, index)
+    PC->>PC: state.copy(queue, index, current, isBuffering = true)
+    PC->>REP: resolvePlayUrl(song)
+    REP->>API: outerUrl(id)（302 Location）
+    API-->>REP: url 或失败 → GdStudioApi.url → enhanceUrl
+    REP-->>PC: Result.success(url)
+    PC->>AP: setSource(url) / prepare()
+    AP-->>PC: onPrepared
+    PC->>AP: start()
+    PC-->>MB: state(isPlaying = true, current)
+    MB-->>U: 迷你条出现（玻璃层，与页面录制层同级）
+    U->>MB: 点击迷你条
+    MB->>PS: nav.push(AppRoute.Player)
+    PS->>PC: state.collectAsState()
+    loop 每 250ms
+        PC->>AP: positionMs
+        PC-->>PS: state.positionMs → 进度条 + lyrics.indexAt 高亮
+    end
+    U->>PS: 点暂停
+    PS->>PC: toggle()
+    PC->>AP: pause()
+    U->>PS: 手势返回
+    PS->>PS: NexioNavStack.onBack → nav.pop()（预测性返回）

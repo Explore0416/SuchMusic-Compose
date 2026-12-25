@@ -79,6 +79,7 @@ class RecommendationEngine(
 ) {
     private val mutex = Mutex()
     private val netSemaphore = Semaphore(3)
+    @Volatile
     private var handle: Long = 0L
     private var handlePath: String? = null
 
@@ -93,6 +94,12 @@ class RecommendationEngine(
             handle = 0L
             handlePath = null
         }
+    }
+
+    /** 等待当前推理结束（取消标记会让它尽快返回）后再释放模型，避免与生成并发释放。 */
+    suspend fun releaseModel() {
+        cancelCurrent()
+        mutex.withLock { unloadModel() }
     }
 
     fun cancelCurrent() {

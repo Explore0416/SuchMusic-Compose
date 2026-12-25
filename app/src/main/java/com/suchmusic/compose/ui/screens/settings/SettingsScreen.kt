@@ -45,7 +45,9 @@ import com.suchmusic.compose.ui.components.PageScaffold
 import com.suchmusic.compose.ui.nav.AppRoute
 import com.suchmusic.compose.ui.nav.NavController
 import com.suchmusic.compose.ui.theme.LocalGraph
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 设置页：外观 / 播放 / 存储与数据 / 关于。所有选项即时生效并持久化。
@@ -279,9 +281,11 @@ fun SettingsScreen(nav: NavController) {
                 onClick = {
                     showDeleteModel = false
                     scope.launch {
-                        graph.recommendationEngine.unloadModel()
                         graph.modelManager.cancelDownload()
-                        graph.modelManager.deleteAll()
+                        withContext(Dispatchers.IO) {
+                            graph.recommendationEngine.releaseModel()
+                            graph.modelManager.deleteAll()
+                        }
                         Toast.makeText(context, "已删除本机小模型", Toast.LENGTH_SHORT).show()
                     }
                 },

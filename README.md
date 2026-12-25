@@ -17,7 +17,7 @@
 - **系统均衡器**：原声 / 流行 / 摇滚 / 人声 / 低音增强，直接作用于 `MediaPlayer` 的 `Equalizer`，设置持久化并在播放时自动套用。
 - **猜你想听（本机小模型）**：Qwen3-0.6B-Instruct（Q4_K_M，约 378 MB）通过 JNI + llama.cpp 在本机离线推理，模型按需下载（断点续传 + 双源 + SHA-256）。链路为「本机播放画像 → 37 个官方歌单标签封闭分类（模型 × 风格先验 × 时段融合）→ 常听歌手专辑 + 高赞分类歌单真实候选 → 模型复排 → 多样性终选 8 首」，每首附推荐理由；结果缓存 3 小时，重开秒展示。模型换成新版本或设备不支持时会自动降级为本地轻量策略。
 - **灵动岛歌词**：通知栏、锁屏与展开通知实时显示当前歌词（译文仅在合并不会超长时拼接）；小米 HyperOS 超级岛走 `miui.focus.param` v2，vivo 原子岛走 `notification.superx.*`，OPPO 系 Android 16+ 走原生 Live Updates，其余品牌标准通知兜底；设置里可一键关闭。只在句与句变化时刷新通知，不随进度每秒重建。
-- **应用内升级**：启动自动检查 `update.json`，发现新版本在首页给出可忽略的更新条；「设置 / 我的 → 检查更新」可手动检查。支持应用内下载 APK（Cloudflare 主链路、GitHub 兜底、断点续传、SHA-256 校验）并调起系统安装器。更新服务放在独立的 Cloudflare Pages 项目（`suchmusic-compose-updates.pages.dev`），与官网分离；当前版本 `1.7.1`（versionCode 185）。
+- **应用内升级**：启动自动检查 `update.json`，发现新版本在首页给出可忽略的更新条；「设置 / 我的 → 检查更新」可手动检查。支持应用内下载 APK（Cloudflare 主链路、GitHub 兜底、断点续传、SHA-256 校验）并调起系统安装器。更新服务放在独立的 Cloudflare Pages 项目（`suchmusic-compose-updates.pages.dev`），与官网分离；当前版本 `1.7.2`（versionCode 186），修复平板 / 宽屏内容区不显示的问题。
 - **播放画像**：`PlayHistoryStore` 记录每首歌的播放次数、完成度、跳过与 24 小时时段分布（只存本机，最多 300 首），为猜你想听提供特征；播放器的切歌 / 完成 / 清空都会准确结算完成度。
 - **轻巧的技术底座**：只有 3 个运行时依赖（`nexioui`、`activity-compose`、`kotlinx-coroutines-android`）。网络用 `HttpURLConnection`，JSON 用系统 `org.json`，播放用系统 `MediaPlayer`，封面缓存（内存 LRU + 磁盘 LRU + 并发去重 + 降采样）全部自实现。
 - **性能细节**
@@ -49,10 +49,10 @@
 | 官网 | [suchmusic-compose.pages.dev](https://suchmusic-compose.pages.dev) | 产品介绍、截图与下载入口（不托管 APK） |
 | 应用内升级 | [suchmusic-compose-updates.pages.dev](https://suchmusic-compose-updates.pages.dev) | `update.json`、最新与历史 APK |
 
-- GitHub Release：[v1.7.1](https://github.com/Explore0416/SuchMusic-Compose/releases/tag/v1.7.1)（`v1.7.0`、`v1.0.0`、旧版归档 `v0.1.0-legacy` 均保留）
-- 最新 APK 直链：[SuchMusic-Compose-1.7.1.apk](https://suchmusic-compose-updates.pages.dev/SuchMusic-Compose-1.7.1.apk)
+- GitHub Release：[v1.7.2](https://github.com/Explore0416/SuchMusic-Compose/releases/tag/v1.7.2)（`v1.7.1`、`v1.7.0`、`v1.0.0`、旧版归档 `v0.1.0-legacy` 均保留）
+- 最新 APK 直链：[SuchMusic-Compose-1.7.2.apk](https://suchmusic-compose-updates.pages.dev/SuchMusic-Compose-1.7.2.apk)
 - 更新清单：[update.json](https://suchmusic-compose-updates.pages.dev/update.json)
-- 兼容：官网的旧 `/update.json` 与 `/SuchMusic-Compose-1.7.0.apk` 地址 302 跳转到升级通道，1.7.0 设备可以直接发现 1.7.1
+- 兼容：官网的旧 `/update.json` 与 `/SuchMusic-Compose-1.7.0.apk` 地址 302 跳转到升级通道，1.7.0 / 1.7.1 设备可以直接发现 1.7.2
 - 本机模型（如需手动放置）：[Qwen3-0.6B-Q4_K_M.gguf](https://hf-mirror.com/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf)，SHA-256 `ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a`
 
 ## 构建
@@ -79,7 +79,7 @@ keyAlias=suchmusic
 keyPassword=你的口令
 ```
 
-当前版本 `1.7.1`（versionCode 185），minSdk 26 / targetSdk 37 / compileSdk 37.1。
+当前版本 `1.7.2`（versionCode 186），minSdk 26 / targetSdk 37 / compileSdk 37.1。
 
 ## 代码结构
 

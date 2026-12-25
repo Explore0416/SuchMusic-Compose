@@ -35,6 +35,17 @@ private data class ChangelogEntry(
 
 private val Changelog = listOf(
     ChangelogEntry(
+        version = "1.7.2",
+        date = "2026-12-25",
+        title = "修复平板 / 宽屏内容区不显示",
+        items = listOf(
+            "修复宽屏（≥ 840dp）下 TabletNavigation 被当成 Row 子项导致内容区宽度被挤成 0、只剩侧栏的问题",
+            "宽屏改为按 NexioUI 官方配方：全屏录制层绘制背景与内容，侧栏作为悬浮层覆盖其上，并按展开 / 折叠 / 顶栏形态动态让出内容起始内边距",
+            "录制层开启 alwaysRecord，避免玻璃侧栏在部分设备上采样到透明像素",
+            "手机竖屏布局同步加上 alwaysRecord 兜底；版本号 1.7.2（186）",
+        ),
+    ),
+    ChangelogEntry(
         version = "1.7.1",
         date = "2026-12-25",
         title = "独立升级通道：官网与更新服务分离",

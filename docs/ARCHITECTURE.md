@@ -106,7 +106,7 @@ PlayHistoryStore + LibraryStore
 - 清单：`https://suchmusic-compose-updates.pages.dev/update.json`，失败回退 GitHub raw 同名文件；带时间戳绕开 CDN 缓存，返回 HTML 时判为无效源。
 - 启动自动检查一次；有更新时首页顶部显示可忽略的更新条，设置与「我的」都有「检查更新」入口。
 - 下载：Cloudflare 主链路、GitHub Release 兜底、`.part` 断点续传、可选 `sha256` 校验；完成后用 `FileProvider` + `ACTION_VIEW` 调起系统安装器；Android 8+ 首次需跳转「允许安装未知应用」。
-- 版本号接续旧版序列：当前 `1.7.1` / `versionCode 185`（1.7.0 = 184 为独立通道拆分前的功能版本，旧 Flutter 版最后一版为 `1.6.1` / `183`）。
+- 版本号接续旧版序列：当前 `1.7.2` / `versionCode 186`（1.7.1 = 185 拆分独立升级通道，1.7.0 = 184 为首个功能大版本，旧 Flutter 版最后一版为 `1.6.1` / `183`）。宽屏内容按 TabletNavigation 的悬浮形态让出起始内边距，不再作为 Row 子项。
 
 ## 8. 测试
 

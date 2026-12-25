@@ -1,9 +1,12 @@
 package com.suchmusic.compose.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.haooz.nexioui.bottombar.BottomBar
@@ -32,6 +36,7 @@ import com.haooz.nexioui.icon.extended.Home
 import com.haooz.nexioui.icon.extended.Playlist
 import com.haooz.nexioui.icon.extended.Search
 import com.haooz.nexioui.scaffold.Scaffold
+import com.haooz.nexioui.tabletnav.TabletNavDefaults
 import com.haooz.nexioui.tabletnav.TabletNavItem
 import com.haooz.nexioui.tabletnav.TabletNavState
 import com.haooz.nexioui.tabletnav.TabletNavigation
@@ -138,48 +143,70 @@ fun MainShell(nav: NavController) {
         containerColor = Color.Transparent,
     ) { outerPadding ->
         if (wide) {
-            // 宽屏：全屏环境背景作为侧栏玻璃的采样层；内容区另有自己的录制层
-            val navBackdrop = rememberLayerBackdrop()
-            val contentBackdrop = rememberLayerBackdrop()
+            // 宽屏：TabletNavigation 是覆盖全屏的悬浮玻璃侧栏（内部按最大宽度计算 22% 宽度），
+            // 内容必须铺在它下面并按侧栏几何让出 start 内边距，不能再塞进 Row——那样内容宽度会被挤成 0。
+            val pageBackdrop = rememberLayerBackdrop()
             val navState = remember { TabletNavState(expanded = true, topBarMode = false) }
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val layoutDirection = LocalLayoutDirection.current
+                val safeStart = outerPadding.calculateStartPadding(layoutDirection)
+                val safeEnd = outerPadding.calculateEndPadding(layoutDirection)
+                val safeTop = outerPadding.calculateTopPadding()
+                val safeBottom = outerPadding.calculateBottomPadding()
 
-            Box(modifier = Modifier.fillMaxSize()) {
-                // 侧栏采样层：铺满整屏的环境背景（被内容区覆盖的部分不可见）
-                Box(modifier = Modifier.fillMaxSize().layerBackdrop(navBackdrop)) {
-                    AmbientBackground(modifier = Modifier.fillMaxSize())
+                val expandedInset = maxOf(
+                    maxWidth * TabletNavDefaults.ExpandedWidthFraction,
+                    TabletNavDefaults.ExpandedMinWidth + TabletNavDefaults.SideInset,
+                )
+                val collapsedInset = TabletNavDefaults.RailWidth + TabletNavDefaults.SideInset
+                val navTopBar = navState.topBarMode
+                val navExpanded = navState.expanded
+                val startInset = when {
+                    navTopBar -> 16.dp
+                    navExpanded -> expandedInset + 16.dp
+                    else -> collapsedInset + 16.dp
                 }
-                Row(modifier = Modifier.fillMaxSize()) {
-                    TabletNavigation(
-                        items = tabletItems,
-                        selectedIndex = selectedTab,
-                        onSelect = { selectedTab = it },
-                        backdrop = navBackdrop,
-                        state = navState,
-                        screenCornerRadiusPx = radii.maxRadius,
-                        navigationLabel = "主导航",
-                    )
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        Box(modifier = Modifier.fillMaxSize().layerBackdrop(contentBackdrop)) {
-                            AmbientBackground(modifier = Modifier.fillMaxSize())
-                            CompositionLocalProvider(LocalPageBackdrop provides contentBackdrop) {
-                                TabScreen(padding = outerPadding, bottomInset = 96.dp)
-                            }
-                        }
-                        MiniPlayerBar(
-                            backdrop = contentBackdrop,
-                            onClick = openPlayer,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                        )
+                // 收成顶栏胶囊时，页面顶部额外让出胶囊的高度
+                val topExtra = if (navTopBar) TabletNavDefaults.TopBarHeight + 16.dp else 0.dp
+                val contentPadding = PaddingValues(
+                    start = safeStart + startInset,
+                    top = safeTop + topExtra,
+                    end = safeEnd,
+                    bottom = safeBottom,
+                )
+
+                // 录制层同时画底色 + 内容：侧栏玻璃采样到的才是完整像素（含 alwaysRecord 防止被覆盖后空白）
+                Box(modifier = Modifier.fillMaxSize().layerBackdrop(pageBackdrop, alwaysRecord = true)) {
+                    AmbientBackground(modifier = Modifier.fillMaxSize())
+                    CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
+                        TabScreen(padding = contentPadding, bottomInset = 96.dp)
                     }
                 }
+
+                MiniPlayerBar(
+                    backdrop = pageBackdrop,
+                    onClick = openPlayer,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(start = safeStart + startInset, end = safeEnd + 16.dp, bottom = 10.dp, top = 10.dp),
+                )
+
+                TabletNavigation(
+                    items = tabletItems,
+                    selectedIndex = selectedTab,
+                    onSelect = { selectedTab = it },
+                    backdrop = pageBackdrop,
+                    state = navState,
+                    screenCornerRadiusPx = radii.maxRadius,
+                    navigationLabel = "主导航",
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         } else {
             val pageBackdrop = rememberLayerBackdrop()
             Box(modifier = Modifier.fillMaxSize()) {
-                Box(modifier = Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
+                Box(modifier = Modifier.fillMaxSize().layerBackdrop(pageBackdrop, alwaysRecord = true)) {
                     AmbientBackground(modifier = Modifier.fillMaxSize())
                     CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
                         TabScreen(padding = outerPadding, bottomInset = 156.dp)

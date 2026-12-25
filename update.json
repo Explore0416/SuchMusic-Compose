@@ -1,9 +1,9 @@
 {
-  "versionName": "1.7.1",
-  "versionCode": 185,
+  "versionName": "1.7.2",
+  "versionCode": 186,
   "force": false,
-  "apk": "https://suchmusic-compose-updates.pages.dev/SuchMusic-Compose-1.7.1.apk",
-  "github": "https://github.com/Explore0416/SuchMusic-Compose/releases/download/v1.7.1/SuchMusic-Compose-1.7.1.apk",
-  "sha256": "cd784410325fdfd5632fccd5b34c9d1eec9c8c2d5dc0526d4c55e6bf3aac27eb",
-  "changelog": "### 新增\n- 应用内升级迁移到独立更新通道（suchmusic-compose-updates.pages.dev），与官网解耦\n- 官网保留旧 /update.json 与旧安装包地址的 302 跳转，1.7.0 设备也能正常发现升级\n### 说明\n- 版本号 1.7.1（185），功能与 1.7.0 一致，仅调整升级分发通道"
+  "apk": "https://suchmusic-compose-updates.pages.dev/SuchMusic-Compose-1.7.2.apk",
+  "github": "https://github.com/Explore0416/SuchMusic-Compose/releases/download/v1.7.2/SuchMusic-Compose-1.7.2.apk",
+  "sha256": "6e7118a5c95a5f9117943990b7f2b7dbab50c5c1f1362d28fc9db89b547a0ec2",
+  "changelog": "### 修复\n- 平板 / 宽屏（≥840dp）内容区不显示、只剩侧栏的问题\n- 宽屏改为全屏录制层 + 悬浮玻璃侧栏，内容按侧栏展开 / 折叠 / 顶栏形态自动让位\n- 录制层开启 alwaysRecord，避免部分设备玻璃采样到透明像素\n### 其他\n- 保留 1.7.1 的独立升级通道（suchmusic-compose-updates.pages.dev）\n- 版本号 1.7.2（186）"
 }

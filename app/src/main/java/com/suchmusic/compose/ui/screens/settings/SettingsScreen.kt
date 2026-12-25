@@ -36,6 +36,7 @@ import com.haooz.nexioui.switchpreference.SwitchPreference
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.suchmusic.compose.BuildConfig
+import com.suchmusic.compose.core.CrashLog
 import com.suchmusic.compose.core.formatBytes
 import com.suchmusic.compose.data.store.EqPreset
 import com.suchmusic.compose.data.store.MaterialLevel
@@ -254,7 +255,16 @@ fun SettingsScreen(nav: NavController) {
             item(key = "agreement") {
                 ArrowPreference(
                     title = "用户协议与隐私",
+                    summary = "不登录、不收集、不上传",
                     onClick = { nav.push(AppRoute.Agreement) },
+                )
+            }
+            item(key = "error-log-divider") { HorizontalDivider() }
+            item(key = "error-log") {
+                ArrowPreference(
+                    title = "错误日志",
+                    summary = if (CrashLog.latestFile(context) != null) "有最近一次异常记录" else "暂无崩溃记录",
+                    onClick = { nav.push(AppRoute.ErrorLog) },
                 )
             }
         }

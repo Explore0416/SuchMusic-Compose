@@ -131,6 +131,7 @@ fun MainShell(nav: NavController) {
 
                 MainTab.Profile -> ProfileScreen(
                     nav = nav,
+                    onOpenLibrary = { selectedTab = MainTab.Library.ordinal },
                     padding = padding,
                     bottomInset = bottomInset,
                 )

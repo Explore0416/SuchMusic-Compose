@@ -43,7 +43,6 @@ import com.suchmusic.compose.ui.components.EmptyState
 import com.suchmusic.compose.ui.components.ErrorState
 import com.suchmusic.compose.ui.components.InlineError
 import com.suchmusic.compose.ui.components.LoadingState
-import com.suchmusic.compose.ui.components.LocalPageBackdrop
 import com.suchmusic.compose.ui.components.SectionHeader
 import com.suchmusic.compose.ui.components.SongRow
 import com.suchmusic.compose.ui.theme.LocalGraph
@@ -61,7 +60,6 @@ fun SearchScreen(
     val graph = LocalGraph.current
     val library by graph.libraryStore.state.collectAsState()
     val likedKeys = remember(library.liked) { library.liked.mapTo(HashSet()) { it.key } }
-    val backdrop = LocalPageBackdrop.current
 
     LaunchedEffect(Unit) { state.loadHotIfNeeded() }
 
@@ -75,12 +73,13 @@ fun SearchScreen(
                     expanded = false,
                     onExpandedChange = {},
                     label = "搜索歌曲、歌手、歌单",
-                    backdrop = backdrop,
+                    // 搜索页位于主壳录制层内：不能用会被采样的玻璃，避免自采样（用实色）
+                    backdrop = null,
                 )
             },
             onExpandedChange = {},
             expanded = false,
-            backdrop = backdrop,
+            backdrop = null,
             backdropAlpha = 1f,
         )
 

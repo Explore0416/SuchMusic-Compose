@@ -641,13 +641,13 @@ private fun RecommendedSongRow(
                         .align(Alignment.TopStart)
                         .padding(4.dp)
                         .size(18.dp)
-                        .continuousBackground(Color.Black.copy(alpha = 0.45f), 9.dp),
+                        .continuousBackground(NexioTheme.colorScheme.primary, 9.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     NexioText(
                         text = "${index + 1}",
                         style = NexioTheme.textStyles.footnote2,
-                        color = Color.White,
+                        color = NexioTheme.colorScheme.onPrimary,
                     )
                 }
             }

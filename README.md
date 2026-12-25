@@ -6,7 +6,7 @@
 
 ## 特性
 
-- **设计语言统一走 NexioUI**：语义色板（深浅双套 + 壁纸动态取色）、四档材质（柔光 / 液态 / 清透磨砂 / 无材质）、G2 连续圆角、COUI 光照按压（无 Material 水波纹）、`NexioNavStack` 预测性返回与弹簧转场。
+- **设计语言统一走 NexioUI**：语义色板（深浅双套 + 壁纸动态取色）、四档材质（柔光 / 液态 / 清透磨砂 / 无材质）、G2 连续圆角、COUI 光照按压（无 Material 水波纹）；页面转场为自研轻量栈（弹簧缩放主壳 + 横向滑入），返回键 / 手势统一出栈。
 - **真实可用的主链路**
   - 首页：为你推荐（推荐歌单）/ 新歌速递 / 热歌速听 / 热门榜单，四个区块并行加载、单块失败不影响其它区块。
   - 搜索：搜索历史、热门搜索、结果 20 条一页触底自动续页、按 key 去重、到底提示。
@@ -17,13 +17,15 @@
 - **系统均衡器**：原声 / 流行 / 摇滚 / 人声 / 低音增强，直接作用于 `MediaPlayer` 的 `Equalizer`，设置持久化并在播放时自动套用。
 - **猜你想听（本机小模型）**：Qwen3-0.6B-Instruct（Q4_K_M，约 378 MB）通过 JNI + llama.cpp 在本机离线推理，模型按需下载（断点续传 + 双源 + SHA-256）。链路为「本机播放画像 → 37 个官方歌单标签封闭分类（模型 × 风格先验 × 时段融合）→ 常听歌手专辑 + 高赞分类歌单真实候选 → 模型复排 → 多样性终选 8 首」，每首附推荐理由；结果缓存 3 小时，重开秒展示。模型换成新版本或设备不支持时会自动降级为本地轻量策略。
 - **灵动岛歌词**：通知栏、锁屏与展开通知实时显示当前歌词（译文仅在合并不会超长时拼接）；小米 HyperOS 超级岛走 `miui.focus.param` v2，vivo 原子岛走 `notification.superx.*`，OPPO 系 Android 16+ 走原生 Live Updates，其余品牌标准通知兜底；设置里可一键关闭。只在句与句变化时刷新通知，不随进度每秒重建。
-- **应用内升级**：启动自动检查 `update.json`，发现新版本在首页给出可忽略的更新条；「设置 / 我的 → 检查更新」可手动检查。支持应用内下载 APK（Cloudflare 主链路、GitHub 兜底、断点续传、SHA-256 校验）并调起系统安装器。更新服务放在独立的 Cloudflare Pages 项目（`suchmusic-compose-updates.pages.dev`），与官网分离；当前版本 `1.7.2`（versionCode 186），修复平板 / 宽屏内容区不显示的问题。
+- **应用内升级**：启动自动检查 `update.json`，发现新版本在首页给出可忽略的更新条；「设置 / 我的 → 检查更新」可手动检查。支持应用内下载 APK（Cloudflare 主链路、GitHub 兜底、断点续传、SHA-256 校验）并调起系统安装器。更新服务放在独立的 Cloudflare Pages 项目（`suchmusic-compose-updates.pages.dev`），与官网分离；当前版本 `1.8.0`（versionCode 187）：重做「我的」页与二级页导航，修复点击入口异常退出的问题，新增本机错误日志。
+- **「我的」页重做**：NexioUI 听众卡片 + 快捷入口（我喜欢 / 最近播放 / 自建歌单 / 本地音乐）+ 猜你想听、设置、检查更新、关于、更新日志、用户协议与错误日志，每个入口都直达真实页面。
+- **本机错误日志**：未捕获异常自动落盘（最多 3 份），在「我的 → 错误日志」或「设置 → 错误日志」查看、复制与清除，方便定位闪退。
 - **播放画像**：`PlayHistoryStore` 记录每首歌的播放次数、完成度、跳过与 24 小时时段分布（只存本机，最多 300 首），为猜你想听提供特征；播放器的切歌 / 完成 / 清空都会准确结算完成度。
 - **轻巧的技术底座**：只有 3 个运行时依赖（`nexioui`、`activity-compose`、`kotlinx-coroutines-android`）。网络用 `HttpURLConnection`，JSON 用系统 `org.json`，播放用系统 `MediaPlayer`，封面缓存（内存 LRU + 磁盘 LRU + 并发去重 + 降采样）全部自实现。
 - **性能细节**
   - 播放进度走独立 `StateFlow`，只有进度条、时间文本、歌词高亮、迷你条细线这几个小节点订阅；200ms 的进度刷新不会重组整页，歌词只在「跨过一句」时重组。
   - 首页 / 搜索状态挂在主壳上，切 tab、进二级页再回来，数据、搜索结果和滚动位置都还在。
-  - 所有列表带稳定 key 与 content type；页面转场走 `NexioNavStack`，返回手势跟手。
+  - 所有列表带稳定 key 与 content type；页面转场用轻量栈 + 弹簧滑入，玻璃顶栏严格放在录制层外（避免自采样）。
 
 ## 页面
 
@@ -49,10 +51,10 @@
 | 官网 | [suchmusic-compose.pages.dev](https://suchmusic-compose.pages.dev) | 产品介绍、截图与下载入口（不托管 APK） |
 | 应用内升级 | [suchmusic-compose-updates.pages.dev](https://suchmusic-compose-updates.pages.dev) | `update.json`、最新与历史 APK |
 
-- GitHub Release：[v1.7.2](https://github.com/Explore0416/SuchMusic-Compose/releases/tag/v1.7.2)（`v1.7.1`、`v1.7.0`、`v1.0.0`、旧版归档 `v0.1.0-legacy` 均保留）
-- 最新 APK 直链：[SuchMusic-Compose-1.7.2.apk](https://suchmusic-compose-updates.pages.dev/SuchMusic-Compose-1.7.2.apk)
+- GitHub Release：[v1.8.0](https://github.com/Explore0416/SuchMusic-Compose/releases/tag/v1.8.0)（`v1.7.2`、`v1.7.1`、`v1.7.0`、`v1.0.0`、旧版归档 `v0.1.0-legacy` 均保留）
+- 最新 APK 直链：[SuchMusic-Compose-1.8.0.apk](https://suchmusic-compose-updates.pages.dev/SuchMusic-Compose-1.8.0.apk)
 - 更新清单：[update.json](https://suchmusic-compose-updates.pages.dev/update.json)
-- 兼容：官网的旧 `/update.json` 与 `/SuchMusic-Compose-1.7.0.apk` 地址 302 跳转到升级通道，1.7.0 / 1.7.1 设备可以直接发现 1.7.2
+- 兼容：官网的旧 `/update.json` 与旧安装包地址 302 跳转到升级通道，1.7.x 设备可以直接发现 1.8.0
 - 本机模型（如需手动放置）：[Qwen3-0.6B-Q4_K_M.gguf](https://hf-mirror.com/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf)，SHA-256 `ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a`
 
 ## 构建
@@ -67,7 +69,7 @@
 ```bash
 ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:assembleRelease      # 需要 keystore.properties，缺省回退 debug 签名
-./gradlew :app:testDebugUnitTest    # 105 项 JVM 单元测试
+./gradlew :app:testDebugUnitTest    # 107 项 JVM 单元测试
 ```
 
 Release 签名（`keystore.properties` 不入库）：
@@ -79,7 +81,7 @@ keyAlias=suchmusic
 keyPassword=你的口令
 ```
 
-当前版本 `1.7.2`（versionCode 186），minSdk 26 / targetSdk 37 / compileSdk 37.1。
+当前版本 `1.8.0`（versionCode 187），minSdk 26 / targetSdk 37 / compileSdk 37.1。
 
 ## 代码结构
 
@@ -105,7 +107,7 @@ app/src/main/java/com/suchmusic/compose/
     │                PageScaffold、StateViews、SectionHeader…
     ├── screens/     home / search / player / library / profile / settings / sheets / misc / recommend
     ├── MainShell.kt 主壳（底部导航 / 侧栏 + 迷你条）
-    └── SuchMusicRoot.kt 主题 + 主壳 + NexioNavStack
+    └── SuchMusicRoot.kt 主题 + 主壳 + 轻量页面栈（AnimatedContent + BackHandler）
 ```
 
 原生推理库源码在 `native/llm`：`llm_engine.cpp` 封装 llama.cpp（`generate` / `classify` / `cancel`），`suchllm_jni.cpp` 导出 JNI，`CMakeLists.txt` 可交叉编译 `arm64-v8a` / `armeabi-v7a`。

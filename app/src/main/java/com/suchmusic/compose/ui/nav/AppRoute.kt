@@ -54,4 +54,8 @@ sealed interface AppRoute {
     data object Agreement : AppRoute {
         override val key: String = "agreement"
     }
+
+    data object ErrorLog : AppRoute {
+        override val key: String = "error-log"
+    }
 }

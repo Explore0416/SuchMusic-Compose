@@ -31,7 +31,7 @@ AppGraph（手动依赖容器，Application 级单例）
 | --- | --- |
 | 不用 Media3 / ExoPlayer | `MediaPlayer` 支持 https 流媒体、content://、`prepareAsync`、`Equalizer`、`setWakeMode`，零额外依赖；release APK 约 11MB。 |
 | 不用 OkHttp / 图片库 / JSON 库 | 业务只需要 GET / POST 表单 / 读 302 Location / 下载图片；`org.json` 是系统自带。 |
-| 不用 navigation-compose | 页面转场统一交给 `NexioNavStack`（预测性返回、弹簧、屏幕圆角裁剪），自写 60 行的 `NavController` 足够。 |
+| 不用 navigation-compose / 第三方页面栈 | 自写 60 行的 `NavController` + `AnimatedContent` + `BackHandler`：页面组合与系统返回完全可控，各 Android 版本行为一致；玻璃与转场都保持 NexioUI 语义。 |
 | 进度与状态分离 | `PlayerState` 只放事件型状态；播放进度单独 `StateFlow<Long>`，UI 只有进度条 / 时间 / 歌词高亮 / 迷你条细线订阅它。 |
 | 歌词高亮用 `derivedStateOf` | 把 `State<Long>` 读进 `derivedStateOf { lyrics.indexAt(...) }`，200ms 的进度变化只在跨句时触发歌词列表重组。 |
 | 首页四区块独立 `Result` | 并行请求，单块失败只影响该区块；刷新失败保留旧数据。 |
@@ -106,11 +106,15 @@ PlayHistoryStore + LibraryStore
 - 清单：`https://suchmusic-compose-updates.pages.dev/update.json`，失败回退 GitHub raw 同名文件；带时间戳绕开 CDN 缓存，返回 HTML 时判为无效源。
 - 启动自动检查一次；有更新时首页顶部显示可忽略的更新条，设置与「我的」都有「检查更新」入口。
 - 下载：Cloudflare 主链路、GitHub Release 兜底、`.part` 断点续传、可选 `sha256` 校验；完成后用 `FileProvider` + `ACTION_VIEW` 调起系统安装器；Android 8+ 首次需跳转「允许安装未知应用」。
-- 版本号接续旧版序列：当前 `1.7.2` / `versionCode 186`（1.7.1 = 185 拆分独立升级通道，1.7.0 = 184 为首个功能大版本，旧 Flutter 版最后一版为 `1.6.1` / `183`）。宽屏内容按 TabletNavigation 的悬浮形态让出起始内边距，不再作为 Row 子项。
+- 版本号接续旧版序列：当前 `1.8.0` / `versionCode 187`（1.7.2 = 186 修复平板宽屏内容区，1.7.1 = 185 拆分独立升级通道，1.7.0 = 184 为首个功能大版本，旧 Flutter 版最后一版为 `1.6.1` / `183`）。
+- 二级页骨架 `PageScaffold`：录制层（`layerBackdrop(alwaysRecord = true)`）只画 `AmbientBackground` 与内容；玻璃顶栏 / 返回按钮作为兄弟层覆盖其上，遵循 NexioUI 不能自采样的铁律。
+- 主壳内的搜索栏不采样玻璃（实色样式），避免位于录制层内时采到自己。
+- 「我的」页：听众卡片 + 我喜欢 / 最近播放 / 自建歌单 / 本地音乐快捷入口 + 猜你想听 / 设置 / 检查更新 / 关于 / 更新日志 / 用户协议 / 错误日志，全部为真实页面跳转。
+- 崩溃日志：`CrashLog` 在 `Application.onCreate` 最先安装未捕获异常处理器，最多保留 3 份写入私有目录，`ErrorLogScreen` 可查看、复制与清除。
 
 ## 8. 测试
 
-`./gradlew :app:testDebugUnitTest` 共 105 项 JVM 单测（不需要模拟器）：
+`./gradlew :app:testDebugUnitTest` 共 107 项 JVM 单测（不需要模拟器）：
 
 - `LrcParserTest`：多时间戳、小数位、offset、增强标签、翻译配对、二分查找。
 - `NeteaseParserTest`：搜索 / 热搜 / 榜单 / 推荐歌单 / 新歌 / 歌单详情 / 歌词 / 镜像搜索 / URL 归一化 / 错误码。
@@ -118,4 +122,5 @@ PlayHistoryStore + LibraryStore
 - `LibraryStoreTest` / `SettingsStoreTest` / `RecommendationStoreTest`：持久化、去重、上限、坏数据降级、推荐缓存。
 - `RecommendPromptsTest` / `TasteProfileBuilderTest` / `RecommendationEngineTest`：画像聚合、标签融合（健身 / 粤语通勤 / 怀旧 / 冷启动）、噪声过滤、身份归一化、候选去重与多样性、排除已听、推荐结果落盘。
 - `IslandLyricsTest`：品牌识别、歌词行边界、翻译合并长度、空歌词兜底。
+- `NavControllerTest`：页面栈 push 去重、pop / lastPopped、popToMain。
 - `DynamicColorTest` / `EqualizerCurveTest` / `FormatTest`：动态取色对比度、均衡器曲线、格式化。

@@ -23,6 +23,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -36,6 +39,7 @@ class PlaybackService : Service() {
     private lateinit var playerController: PlayerController
     private lateinit var artwork: ArtworkLoader
     private lateinit var session: MediaSession
+    private lateinit var graph: com.suchmusic.compose.AppGraph
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var foregroundStarted = false
@@ -43,11 +47,17 @@ class PlaybackService : Service() {
     private var lastSessionSecond = -1L
     private var progressJob: Job? = null
 
+    private val brand: IslandBrand by lazy { IslandLyrics.currentBrand() }
+    private var islandLyricsEnabled = true
+    private var lastLyricLine: String? = null
+    private var lastLyricSongKey: String? = null
+
     override fun onCreate() {
         super.onCreate()
-        val graph = (application as SuchMusicApp).graph
+        graph = (application as SuchMusicApp).graph
         playerController = graph.playerController
         artwork = graph.artworkLoader
+        islandLyricsEnabled = graph.settingsStore.state.value.islandLyrics
         createChannel()
 
         session = MediaSession(this, "SuchMusic").apply {
@@ -90,8 +100,41 @@ class PlaybackService : Service() {
                 if (state.current != null && second != lastSessionSecond) {
                     lastSessionSecond = second
                     updateSessionState(state, position)
+                    refreshLyricLineIfNeeded(state, position)
                 }
             }
+        }
+        // 设置里切换「灵动岛歌词」时，立刻按新开关重绘当前通知，不必等下一句
+        scope.launch {
+            graph.settingsStore.state
+                .map { it.islandLyrics }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { enabled ->
+                    islandLyricsEnabled = enabled
+                    val state = playerController.state.value
+                    if (state.current != null) notifyState(state)
+                }
+        }
+    }
+
+    /** 当前应展示在通知 / 灵动岛上的歌词；关闭开关、无歌词或尚未开唱时返回 null。 */
+    private fun lyricAt(state: PlayerState, positionMs: Long): String? {
+        if (!islandLyricsEnabled) return null
+        val song = state.current ?: return null
+        if (state.lyrics.isEmpty) return null
+        if (lastLyricSongKey != song.key) {
+            lastLyricSongKey = song.key
+            lastLyricLine = null
+        }
+        return IslandLyrics.currentLine(state.lyrics, positionMs)
+    }
+
+    private fun refreshLyricLineIfNeeded(state: PlayerState, positionMs: Long) {
+        val lyric = lyricAt(state, positionMs)
+        if (lyric != lastLyricLine) {
+            lastLyricLine = lyric
+            notifyState(state)
         }
     }
 
@@ -142,7 +185,8 @@ class PlaybackService : Service() {
 
     private fun ensureForeground() {
         if (foregroundStarted) return
-        val notification = buildNotification(playerController.state.value)
+        val state = playerController.state.value
+        val notification = buildNotification(state, lyricAt(state, playerController.progress.value))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
@@ -154,7 +198,9 @@ class PlaybackService : Service() {
     private fun notifyState(state: PlayerState) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         if (state.current == null) return
-        runCatching { manager.notify(NOTIFICATION_ID, buildNotification(state)) }
+        val lyric = lyricAt(state, playerController.progress.value)
+        lastLyricLine = lyric
+        runCatching { manager.notify(NOTIFICATION_ID, buildNotification(state, lyric)) }
     }
 
     private fun stopSelfSafely() {
@@ -165,7 +211,7 @@ class PlaybackService : Service() {
         runCatching { stopSelf() }
     }
 
-    private fun buildNotification(state: PlayerState): Notification {
+    private fun buildNotification(state: PlayerState, lyric: String?): Notification {
         val song = state.current ?: Song.Empty
         val contentIntent = PendingIntent.getActivity(
             this,
@@ -181,7 +227,13 @@ class PlaybackService : Service() {
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_music)
             .setContentTitle(song.name.ifBlank { "SuchMusic" })
-            .setContentText(if (state.error != null) state.error else song.artist)
+            .setContentText(
+                when {
+                    state.error != null -> state.error
+                    lyric != null -> lyric
+                    else -> song.artist
+                },
+            )
             .setContentIntent(contentIntent)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_TRANSPORT)
@@ -203,6 +255,11 @@ class PlaybackService : Service() {
                     .setShowActionsInCompactView(0, 1, 2),
             )
 
+        if (lyric != null) {
+            // 正文是歌词时，副标题保留歌手名；没有歌词时正文就是歌手，不重复
+            runCatching { builder.setSubText(song.artist.takeIf { it.isNotBlank() }) }
+            IslandLyrics.applyExtras(builder, brand, song.name, lyric)
+        }
         artwork.peek(song.coverUrl)?.let { bitmap -> setLargeIconSafely(builder, bitmap) }
         return builder.build()
     }

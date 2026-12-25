@@ -77,7 +77,25 @@ data class PlaylistDetail(
     val description: String? = null,
     val playCount: Long = 0L,
     val updateFrequency: String? = null,
+    val tags: List<String> = emptyList(),
     val tracks: List<Song> = emptyList(),
+)
+
+/** 歌手摘要（推荐引擎用）。 */
+@Immutable
+data class ArtistSummary(
+    val id: String,
+    val name: String,
+    val avatarUrl: String? = null,
+)
+
+/** 歌手专辑摘要（推荐引擎用）。 */
+@Immutable
+data class AlbumSummary(
+    val id: String,
+    val name: String,
+    val size: Int = 0,
+    val coverUrl: String? = null,
 )
 
 /** 首页一次加载的四个区块；任何一块失败都不影响其余区块展示。 */

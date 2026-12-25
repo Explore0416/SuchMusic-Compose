@@ -33,6 +33,8 @@ data class AppSettings(
     val dynamicColor: Boolean = true,
     val dynamicBackground: Boolean = true,
     val eqPreset: EqPreset = EqPreset.Off,
+    /** 通知栏 / 锁屏 / 品牌灵动岛显示实时歌词。 */
+    val islandLyrics: Boolean = true,
 )
 
 /** 设置持久化：写内存状态的同时落盘，读时容错。 */
@@ -51,6 +53,8 @@ class SettingsStore(private val store: KeyValueStore) {
 
     fun setEqPreset(preset: EqPreset) = update { it.copy(eqPreset = preset) }
 
+    fun setIslandLyrics(enabled: Boolean) = update { it.copy(islandLyrics = enabled) }
+
     private fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_state.value)
         _state.value = next
@@ -65,6 +69,7 @@ class SettingsStore(private val store: KeyValueStore) {
             dynamicColor = boolOrNull(store.getString(KEY_DYNAMIC_COLOR)) ?: defaults.dynamicColor,
             dynamicBackground = boolOrNull(store.getString(KEY_DYNAMIC_BG)) ?: defaults.dynamicBackground,
             eqPreset = enumOrNull<EqPreset>(store.getString(KEY_EQ)) ?: defaults.eqPreset,
+            islandLyrics = boolOrNull(store.getString(KEY_ISLAND_LYRICS)) ?: defaults.islandLyrics,
         )
     }
 
@@ -74,6 +79,7 @@ class SettingsStore(private val store: KeyValueStore) {
         store.putString(KEY_DYNAMIC_COLOR, settings.dynamicColor.toString())
         store.putString(KEY_DYNAMIC_BG, settings.dynamicBackground.toString())
         store.putString(KEY_EQ, settings.eqPreset.name)
+        store.putString(KEY_ISLAND_LYRICS, settings.islandLyrics.toString())
     }
 
     private inline fun <reified T : Enum<T>> enumOrNull(name: String?): T? =
@@ -87,5 +93,6 @@ class SettingsStore(private val store: KeyValueStore) {
         const val KEY_DYNAMIC_COLOR = "settings.dynamic_color"
         const val KEY_DYNAMIC_BG = "settings.dynamic_bg"
         const val KEY_EQ = "settings.eq"
+        const val KEY_ISLAND_LYRICS = "settings.island_lyrics"
     }
 }

@@ -1,5 +1,7 @@
 package com.suchmusic.compose.data.net
 
+import com.suchmusic.compose.model.AlbumSummary
+import com.suchmusic.compose.model.ArtistSummary
 import com.suchmusic.compose.model.PlaylistDetail
 import com.suchmusic.compose.model.PlaylistSummary
 import com.suchmusic.compose.model.SearchPage
@@ -96,8 +98,74 @@ object NeteaseParser {
             description = playlist.optString("description").takeIf { it.isNotBlank() && it != "null" },
             playCount = playlist.optLong("playCount", 0L),
             updateFrequency = playlist.optString("updateFrequency").takeIf { it.isNotBlank() && it != "null" },
+            tags = playgroundStringList(playlist.optJSONArray("tags")),
             tracks = songs,
         )
+    }
+
+    /** 歌手搜索 `GET /api/search/get/web?type=100` → `result.artists[]`。 */
+    fun parseArtists(json: String): List<ArtistSummary> {
+        val root = requireOk(json)
+        val array = root.optJSONObject("result")?.optJSONArray("artists") ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optString("id")
+            val name = item.optString("name").trim()
+            if (id.isEmpty() || name.isEmpty()) return@mapNotNull null
+            ArtistSummary(id = id, name = name, avatarUrl = normalizeUrl(item.optString("picUrl")))
+        }
+    }
+
+    /** 歌手专辑列表 `GET /api/artist/albums/{id}` → `hotAlbums[]`。 */
+    fun parseArtistAlbums(json: String): List<AlbumSummary> {
+        val root = requireOk(json)
+        val array = root.optJSONArray("hotAlbums") ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optString("id")
+            if (id.isEmpty()) return@mapNotNull null
+            AlbumSummary(
+                id = id,
+                name = item.optString("name"),
+                size = item.optInt("size", 0),
+                coverUrl = normalizeUrl(item.optString("picUrl")),
+            )
+        }
+    }
+
+    /** 专辑曲目 `GET /api/v1/album/{id}` → 根 `songs[]`。 */
+    fun parseAlbumSongs(json: String): List<Song> {
+        val root = requireOk(json)
+        val songs = root.optJSONArray("songs") ?: return emptyList()
+        return (0 until songs.length()).mapNotNull { index ->
+            songs.optJSONObject(index)?.let { parseSongObject(it, fallbackCover = null) }
+        }
+    }
+
+    /** 分类歌单列表 `GET /api/playlist/list?cat=` → `playlists[]`。 */
+    fun parsePlaylistList(json: String): List<PlaylistSummary> {
+        val root = requireOk(json)
+        val array = root.optJSONArray("playlists") ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optString("id")
+            if (id.isEmpty()) return@mapNotNull null
+            PlaylistSummary(
+                id = id,
+                name = item.optString("name"),
+                coverUrl = normalizeUrl(item.optString("coverImgUrl")),
+                trackCount = item.optInt("trackCount", 0),
+                playCount = item.optLong("subscribedCount", 0L),
+                description = item.optString("description").takeIf { it.isNotBlank() && it != "null" },
+            )
+        }
+    }
+
+    private fun playgroundStringList(array: JSONArray?): List<String> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            array.optString(index).trim().takeIf { it.isNotEmpty() && it != "null" }
+        }
     }
 
     fun parseSongDetails(json: String): List<Song> {

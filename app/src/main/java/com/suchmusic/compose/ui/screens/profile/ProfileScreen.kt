@@ -56,6 +56,8 @@ fun ProfileScreen(
 ) {
     val graph = LocalGraph.current
     val library by graph.libraryStore.state.collectAsState()
+    val update by graph.updateManager.state.collectAsState()
+    val recommendation by graph.recommendationEngine.cached.collectAsState()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding),
@@ -136,10 +138,24 @@ fun ProfileScreen(
                 )
                 HorizontalDivider()
                 ProfileRow(
+                    icon = NexioIcons.Music,
+                    title = "猜你想听",
+                    summary = recommendation?.let { "上次预测：${it.mood}" } ?: "本机小模型预测此刻想听的歌",
+                    onClick = { nav.push(AppRoute.GuessYouLike) },
+                )
+                HorizontalDivider()
+                ProfileRow(
                     icon = NexioIcons.Settings,
                     title = "设置",
                     summary = "外观、材质、均衡器与缓存",
                     onClick = { nav.push(AppRoute.Settings) },
+                )
+                HorizontalDivider()
+                ProfileRow(
+                    icon = NexioIcons.Update,
+                    title = "检查更新",
+                    summary = update.available?.let { "发现新版本 v${it.versionName}，点击升级" } ?: "当前 v${BuildConfig.VERSION_NAME}",
+                    onClick = { nav.push(AppRoute.Update) },
                 )
                 HorizontalDivider()
                 ProfileRow(

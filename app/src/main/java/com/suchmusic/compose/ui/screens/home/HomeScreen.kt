@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +40,8 @@ import com.haooz.nexioui.card.PressFeedbackType
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.ChevronForward
 import com.haooz.nexioui.icon.extended.Play
+import com.haooz.nexioui.icon.extended.Close
+import com.haooz.nexioui.icon.extended.Music
 import com.haooz.nexioui.icon.extended.Refresh
 import com.haooz.nexioui.icon.extended.Search
 import com.haooz.nexioui.progressindicator.CircularProgressIndicator
@@ -53,6 +56,7 @@ import com.suchmusic.compose.core.runCatchingIo
 import com.suchmusic.compose.data.repo.MusicRepository
 import com.suchmusic.compose.model.HomeData
 import com.suchmusic.compose.model.PlaylistSummary
+import com.suchmusic.compose.model.Recommendation
 import com.suchmusic.compose.model.Song
 import com.suchmusic.compose.ui.components.AppIcon
 import com.suchmusic.compose.ui.components.Artwork
@@ -61,6 +65,7 @@ import com.suchmusic.compose.ui.components.InlineError
 import com.suchmusic.compose.ui.components.SectionHeader
 import com.suchmusic.compose.ui.components.SkeletonBox
 import com.suchmusic.compose.ui.theme.LocalGraph
+import com.suchmusic.compose.update.UpdateInfo
 import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -111,22 +116,39 @@ class HomeState(
 fun HomeScreen(
     state: HomeState,
     onOpenSearch: () -> Unit,
+    onOpenGuess: () -> Unit,
+    onOpenUpdate: () -> Unit,
     onOpenPlaylist: (PlaylistSummary) -> Unit,
     onPlaySong: (List<Song>, Int) -> Unit,
     padding: PaddingValues,
     bottomInset: Dp,
 ) {
+    val graph = LocalGraph.current
+    val update by graph.updateManager.state.collectAsState()
+    val guessPreview by graph.recommendationEngine.cached.collectAsState()
     LaunchedEffect(Unit) { state.loadIfNeeded() }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding),
         contentPadding = PaddingValues(top = 8.dp, bottom = bottomInset + 8.dp),
     ) {
+        val updateInfo = update.available
+        if (updateInfo != null && !update.dismissed) {
+            item(key = "update-banner") {
+                UpdateBanner(
+                    info = updateInfo,
+                    onOpen = onOpenUpdate,
+                    onDismiss = { graph.updateManager.dismissBanner() },
+                )
+            }
+        }
         item(key = "header") {
             HomeHeader(
                 refreshing = state.refreshing,
                 onRefresh = { state.refresh() },
                 onOpenSearch = onOpenSearch,
+                onOpenGuess = onOpenGuess,
+                guessPreview = guessPreview,
             )
         }
 
@@ -251,6 +273,8 @@ private fun HomeHeader(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenGuess: () -> Unit,
+    guessPreview: Recommendation?,
 ) {
     val now = remember {
         val cal = Calendar.getInstance()
@@ -319,6 +343,115 @@ private fun HomeHeader(
                     text = "搜索歌曲、歌手、歌单",
                     style = NexioTheme.textStyles.body1,
                     color = NexioTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // 猜你想听入口：本机小模型预测此刻想听的歌
+        Card(
+            onClick = onOpenGuess,
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            pressFeedbackType = PressFeedbackType.Sink,
+            cornerRadius = 24.dp,
+            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 13.dp),
+            colors = CardDefaults.defaultColors(color = NexioTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .continuousBackground(NexioTheme.colorScheme.primary, 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AppIcon(
+                        icon = NexioIcons.Music,
+                        contentDescription = null,
+                        tint = NexioTheme.colorScheme.onPrimary,
+                        size = 22.dp,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        NexioText(
+                            text = "猜你想听",
+                            style = NexioTheme.textStyles.headline1.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .continuousBackground(NexioTheme.colorScheme.primary.copy(alpha = 0.16f), 8.dp)
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        ) {
+                            NexioText(
+                                text = "本机 0.6B",
+                                style = NexioTheme.textStyles.footnote2,
+                                color = NexioTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    NexioText(
+                        text = guessPreview?.let { "上次预测：${it.mood} · 点我再算一次" }
+                            ?: "小模型结合你的口味与此刻时段，预测你接下来想听的歌",
+                        style = NexioTheme.textStyles.footnote1,
+                        color = NexioTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+                AppIcon(
+                    icon = NexioIcons.ChevronForward,
+                    contentDescription = null,
+                    tint = NexioTheme.colorScheme.onSurfaceVariantSummary,
+                    size = 18.dp,
+                )
+            }
+        }
+    }
+}
+
+/** 首页顶部的新版本提示条：发现更新时出现，点进更新页下载安装，可忽略本次。 */
+@Composable
+private fun UpdateBanner(
+    info: UpdateInfo,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Card(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        pressFeedbackType = PressFeedbackType.Sink,
+        cornerRadius = 18.dp,
+        insideMargin = PaddingValues(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+        colors = CardDefaults.defaultColors(color = NexioTheme.colorScheme.primaryContainer),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                NexioText(
+                    text = "发现新版本 v${info.versionName}",
+                    style = NexioTheme.textStyles.headline2.copy(fontWeight = FontWeight.SemiBold),
+                    color = NexioTheme.colorScheme.onPrimaryContainer,
+                )
+                NexioText(
+                    text = "点击查看更新内容，应用内直接下载安装",
+                    style = NexioTheme.textStyles.footnote2,
+                    color = NexioTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            FlatIconButton(
+                onClick = onDismiss,
+                backgroundColor = Color.Transparent,
+                cornerRadius = 14.dp,
+                minWidth = 34.dp,
+                minHeight = 34.dp,
+            ) {
+                AppIcon(
+                    icon = NexioIcons.Close,
+                    contentDescription = "忽略本次更新提示",
+                    tint = NexioTheme.colorScheme.onPrimaryContainer,
+                    size = 16.dp,
                 )
             }
         }

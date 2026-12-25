@@ -1,0 +1,9 @@
+{
+  "versionName": "1.7.0",
+  "versionCode": 184,
+  "force": false,
+  "apk": "https://suchmusic-compose.pages.dev/SuchMusic-Compose-1.7.0.apk",
+  "github": "https://github.com/Explore0416/SuchMusic-Compose/releases/download/v1.7.0/SuchMusic-Compose-1.7.0.apk",
+  "sha256": "8e67f2edebbd963208a119d5a61b5dee01e802ecb09bfa7cd210021cc58be13a",
+  "changelog": "### 新增\n- 猜你想听：本机 Qwen3-0.6B 小模型结合播放画像与此刻时段预测，离线推理、画像不上传\n- 本机模型按需下载（约 378 MB）：断点续传、双源回退、SHA-256 校验，设置里可随时删除\n- 灵动岛歌词：通知栏 / 锁屏实时显示当前歌词，适配小米超级岛与 vivo 原子岛\n- 应用内升级：启动自动检查更新，应用内下载 APK 并校验后调起安装器\n### 优化\n- 版本号接续旧版为 1.7.0（184），猜你想听结果缓存 3 小时，重开秒展示\n- 新增播放画像：次数、完成度、跳过与时段分布，只存本机\n- 更新日志、关于页与设置项同步补齐"
+}

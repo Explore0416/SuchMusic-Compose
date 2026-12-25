@@ -1,5 +1,7 @@
 package com.suchmusic.compose.data.net
 
+import com.suchmusic.compose.model.AlbumSummary
+import com.suchmusic.compose.model.ArtistSummary
 import com.suchmusic.compose.model.PlaylistDetail
 import com.suchmusic.compose.model.PlaylistSummary
 import com.suchmusic.compose.model.SearchPage
@@ -63,6 +65,28 @@ class NeteaseApi(private val http: HttpFetcher) {
         )
         val json = http.postForm(SONG_DETAIL, form, NeteaseHeaders.default)
         return NeteaseParser.parseSongDetails(json)
+    }
+
+    suspend fun searchArtists(keyword: String, limit: Int = 3): List<ArtistSummary> {
+        val key = keyword.trim()
+        if (key.isEmpty()) return emptyList()
+        val json = http.get("$SEARCH_WEB?s=${urlEncode(key)}&type=100&limit=$limit&offset=0", NeteaseHeaders.default)
+        return NeteaseParser.parseArtists(json)
+    }
+
+    suspend fun artistAlbums(artistId: String, limit: Int = 10): List<AlbumSummary> {
+        val json = http.get("https://music.163.com/api/artist/albums/$artistId?limit=$limit&offset=0", NeteaseHeaders.default)
+        return NeteaseParser.parseArtistAlbums(json)
+    }
+
+    suspend fun albumSongs(albumId: String): List<Song> {
+        val json = http.get("https://music.163.com/api/v1/album/$albumId", NeteaseHeaders.default)
+        return NeteaseParser.parseAlbumSongs(json)
+    }
+
+    suspend fun playlistList(cat: String, limit: Int = 4): List<PlaylistSummary> {
+        val json = http.get("https://music.163.com/api/playlist/list?cat=${urlEncode(cat)}&order=hot&limit=$limit&offset=0", NeteaseHeaders.default)
+        return NeteaseParser.parsePlaylistList(json)
     }
 
     suspend fun lyrics(id: String): Pair<String, String?> {

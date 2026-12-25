@@ -96,6 +96,8 @@ fun MainShell(nav: NavController) {
                 MainTab.Home -> HomeScreen(
                     state = homeState,
                     onOpenSearch = { selectedTab = MainTab.Search.ordinal },
+                    onOpenGuess = { nav.push(AppRoute.GuessYouLike) },
+                    onOpenUpdate = { nav.push(AppRoute.Update) },
                     onOpenPlaylist = { summary ->
                         nav.push(AppRoute.PlaylistDetail(summary.id, summary.name, summary.coverUrl))
                     },

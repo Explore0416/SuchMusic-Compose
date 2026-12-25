@@ -3,6 +3,7 @@ package com.suchmusic.compose.media
 import com.suchmusic.compose.data.repo.MusicRepository
 import com.suchmusic.compose.data.store.EqPreset
 import com.suchmusic.compose.data.store.LibraryStore
+import com.suchmusic.compose.data.store.PlayHistoryStore
 import com.suchmusic.compose.data.store.SettingsStore
 import com.suchmusic.compose.model.Lyrics
 import com.suchmusic.compose.model.PlayMode
@@ -33,6 +34,7 @@ class PlayerController(
     private val engine: PlaybackEngine,
     private val focus: AudioFocus,
     private val scope: CoroutineScope,
+    private val playHistory: PlayHistoryStore? = null,
 ) : PlaybackEngine.Callbacks {
 
     /** 由 AppGraph 注入：开始播放时拉起前台服务（通知 / 锁屏控制）。 */
@@ -72,6 +74,10 @@ class PlayerController(
     private var lyricsJob: Job? = null
     private var tickerJob: Job? = null
 
+    /** 当前这首是否已经记录过一次「开始播放」，用于计算完成度 / 跳过 */
+    private var currentStarted = false
+    private var currentFinalized = false
+
     init {
         engine.callbacks = this
         focus.onEvent = ::onFocusChanged
@@ -81,6 +87,7 @@ class PlayerController(
 
     fun playQueue(songs: List<Song>, startIndex: Int) {
         if (songs.isEmpty()) return
+        finalizePlayed()
         val index = startIndex.coerceIn(0, songs.lastIndex)
         pendingResumeMs = 0L
         val mode = _state.value.mode
@@ -181,6 +188,7 @@ class PlayerController(
             }
 
             index == snapshot.index -> {
+                finalizePlayed()
                 val nextIndex = index.coerceAtMost(queue.lastIndex)
                 _state.value = snapshot.copy(
                     queue = queue,
@@ -206,6 +214,7 @@ class PlayerController(
     }
 
     fun release() {
+        finalizePlayed()
         loadToken++
         loadJob?.cancel()
         lyricsJob?.cancel()
@@ -294,6 +303,7 @@ class PlayerController(
         val snapshot = _state.value
         val queue = snapshot.queue
         if (queue.isEmpty() || snapshot.index !in queue.indices) return
+        finalizePlayed()
         val mode = snapshot.mode
 
         val target: Int = when (mode) {
@@ -309,6 +319,7 @@ class PlayerController(
             } else if (readyToken == loadToken && readyToken >= 0) {
                 engine.seekTo(0L)
                 _progress.value = 0L
+                snapshot.current?.let { markStarted(it) }
             } else {
                 loadCurrent(0L)
             }
@@ -326,6 +337,7 @@ class PlayerController(
                     ensureTicker(loadToken)
                     onPlaybackStarted?.invoke()
                 }
+                snapshot.current?.let { markStarted(it) }
             } else {
                 loadCurrent(0L)
             }
@@ -350,6 +362,7 @@ class PlayerController(
     }
 
     private fun stopAndClear() {
+        finalizePlayed()
         loadToken++
         preparingToken = -1
         readyToken = -1
@@ -376,6 +389,26 @@ class PlayerController(
             isBuffering = false,
             error = message,
         )
+    }
+
+    private fun markStarted(song: Song) {
+        currentStarted = true
+        currentFinalized = false
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        playHistory?.recordStart(song, hour)
+    }
+
+    private fun finalizePlayed(completion: Double? = null) {
+        if (playHistory == null || !currentStarted || currentFinalized) return
+        val song = _state.value.current ?: return
+        val duration = _state.value.durationMs
+        val ratio = completion ?: if (duration > 0L) {
+            _progress.value.toDouble() / duration.toDouble()
+        } else {
+            0.0
+        }
+        playHistory.recordFinish(song.key, ratio)
+        currentFinalized = true
     }
 
     private fun persistQueue() {
@@ -451,6 +484,7 @@ class PlayerController(
         ensureTicker(loadToken)
         onPlaybackStarted?.invoke()
         library.addRecent(song)
+        markStarted(song)
         persistQueue()
     }
 
@@ -458,6 +492,7 @@ class PlayerController(
         val snapshot = _state.value
         if (snapshot.current == null) return
         if (preparingToken != loadToken && readyToken != loadToken) return
+        finalizePlayed(1.0)
         if (snapshot.mode == PlayMode.RepeatOne) {
             engine.seekTo(0L)
             _progress.value = 0L
@@ -467,6 +502,7 @@ class PlayerController(
                 ensureTicker(loadToken)
                 onPlaybackStarted?.invoke()
             }
+            snapshot.current?.let { markStarted(it) }
         } else {
             advance(1)
         }

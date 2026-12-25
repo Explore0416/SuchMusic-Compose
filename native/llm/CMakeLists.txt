@@ -1,0 +1,42 @@
+cmake_minimum_required(VERSION 3.22)
+project(suchllm LANGUAGES CXX C)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# llama.cpp 源码目录：默认用环境变量 / 缓存变量传入
+if(NOT DEFINED LLAMA_CPP_DIR)
+    if(DEFINED ENV{LLAMA_CPP_DIR})
+        set(LLAMA_CPP_DIR "$ENV{LLAMA_CPP_DIR}")
+    else()
+        set(LLAMA_CPP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../.llama.cpp")
+    endif()
+endif()
+
+set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_APP OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
+set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
+
+add_subdirectory(${LLAMA_CPP_DIR} ${CMAKE_CURRENT_BINARY_DIR}/llama.cpp EXCLUDE_FROM_ALL)
+
+add_library(suchllm_engine STATIC llm_engine.cpp)
+target_include_directories(suchllm_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${LLAMA_CPP_DIR}/include)
+target_link_libraries(suchllm_engine PUBLIC llama)
+
+if(ANDROID)
+    add_library(suchllm SHARED suchllm_jni.cpp)
+    target_link_libraries(suchllm PRIVATE suchllm_engine llama android log)
+    target_compile_options(suchllm PRIVATE -Os -fvisibility=hidden)
+    target_compile_options(suchllm_engine PRIVATE -Os)
+else()
+    add_executable(llm_test cli_main.cpp)
+    target_link_libraries(llm_test PRIVATE suchllm_engine llama)
+endif()

@@ -5,9 +5,10 @@ import com.suchmusic.compose.data.net.GdStudioApi
 import com.suchmusic.compose.data.net.HttpFetcher
 import com.suchmusic.compose.data.net.NeteaseApi
 import com.suchmusic.compose.data.net.UrlHttpFetcher
-import com.suchmusic.compose.data.repo.MusicRepository
 import com.suchmusic.compose.data.repo.NeteaseRepository
 import com.suchmusic.compose.data.store.LibraryStore
+import com.suchmusic.compose.data.store.PlayHistoryStore
+import com.suchmusic.compose.data.store.RecommendationStore
 import com.suchmusic.compose.data.store.SettingsStore
 import com.suchmusic.compose.data.store.SharedPrefsStore
 import com.suchmusic.compose.media.AndroidAudioFocus
@@ -15,6 +16,10 @@ import com.suchmusic.compose.media.ArtworkLoader
 import com.suchmusic.compose.media.MediaPlayerEngine
 import com.suchmusic.compose.media.PlaybackService
 import com.suchmusic.compose.media.PlayerController
+import com.suchmusic.compose.recommend.ModelManager
+import com.suchmusic.compose.recommend.RecommendationEngine
+import com.suchmusic.compose.update.UpdateManager
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,17 +42,37 @@ class AppGraph(context: Context) {
 
     val settingsStore: SettingsStore = SettingsStore(prefs)
     val libraryStore: LibraryStore = LibraryStore(prefs)
+    val playHistoryStore: PlayHistoryStore = PlayHistoryStore(prefs)
 
     private val http: HttpFetcher = UrlHttpFetcher()
     private val api: NeteaseApi = NeteaseApi(http)
     private val mirror: GdStudioApi = GdStudioApi(http)
 
-    val repository: MusicRepository = NeteaseRepository(api, mirror)
+    val repository: NeteaseRepository = NeteaseRepository(api, mirror)
+
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** 0.6B 本机小模型：下载 / 校验 / 删除。 */
+    val modelManager: ModelManager = ModelManager(File(appContext.filesDir, "models"), ioScope)
+
+    private val recommendationStore: RecommendationStore = RecommendationStore(prefs, libraryStore)
+
+    /** 猜你想听：本地画像 + 小模型标签分类 + 真实曲库候选 + 小模型复排。 */
+    val recommendationEngine: RecommendationEngine = RecommendationEngine(
+        source = repository,
+        history = playHistoryStore,
+        library = libraryStore,
+        models = modelManager,
+        cache = recommendationStore,
+    )
+
+    /** 应用内更新检查与 APK 下载。 */
+    val updateManager: UpdateManager = UpdateManager(appContext, ioScope)
 
     val artworkLoader: ArtworkLoader = ArtworkLoader(
         context = appContext,
         http = http,
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        scope = ioScope,
     )
 
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -59,6 +84,7 @@ class AppGraph(context: Context) {
         engine = MediaPlayerEngine(appContext),
         focus = AndroidAudioFocus(appContext),
         scope = mainScope,
+        playHistory = playHistoryStore,
     ).apply {
         onPlaybackStarted = { PlaybackService.start(appContext) }
         onPlaybackStopped = { PlaybackService.stop(appContext) }

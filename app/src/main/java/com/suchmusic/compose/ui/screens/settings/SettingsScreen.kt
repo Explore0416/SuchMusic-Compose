@@ -1,7 +1,13 @@
 package com.suchmusic.compose.ui.screens.settings
 
 import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -10,7 +16,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -19,6 +27,9 @@ import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.dropdown.OptionDropdownMenu
+import com.haooz.nexioui.overlaydialog.OverlayDialog
+import com.haooz.nexioui.button.ButtonDefaults
+import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.switchpreference.SwitchPreference
@@ -29,10 +40,12 @@ import com.suchmusic.compose.core.formatBytes
 import com.suchmusic.compose.data.store.EqPreset
 import com.suchmusic.compose.data.store.MaterialLevel
 import com.suchmusic.compose.data.store.ThemeMode
+import com.suchmusic.compose.recommend.ModelStatus
 import com.suchmusic.compose.ui.components.PageScaffold
 import com.suchmusic.compose.ui.nav.AppRoute
 import com.suchmusic.compose.ui.nav.NavController
 import com.suchmusic.compose.ui.theme.LocalGraph
+import kotlinx.coroutines.launch
 
 /**
  * 设置页：外观 / 播放 / 存储与数据 / 关于。所有选项即时生效并持久化。
@@ -43,8 +56,12 @@ fun SettingsScreen(nav: NavController) {
     val store = graph.settingsStore
     val settings by store.state.collectAsState()
     val library by graph.libraryStore.state.collectAsState()
+    val modelStatus by graph.modelManager.status.collectAsState()
+    val updateState by graph.updateManager.state.collectAsState()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var cacheSize by remember { mutableStateOf<Long?>(null) }
+    var showDeleteModel by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         cacheSize = graph.artworkLoader.diskSizeBytes()
@@ -128,6 +145,15 @@ fun SettingsScreen(nav: NavController) {
                     summary = settings.eqPreset.label,
                 )
             }
+            item(key = "eq-divider") { HorizontalDivider() }
+            item(key = "island-lyrics") {
+                SwitchPreference(
+                    checked = settings.islandLyrics,
+                    onCheckedChange = { store.setIslandLyrics(it) },
+                    title = "歌词显示在通知 / 灵动岛",
+                    summary = "通知栏、锁屏与小米超级岛 / vivo 原子岛实时同步当前歌词",
+                )
+            }
             item(key = "playback-end") { HorizontalDivider() }
 
             item(key = "storage-title") { SmallTitle("存储与数据") }
@@ -161,6 +187,37 @@ fun SettingsScreen(nav: NavController) {
                     },
                 )
             }
+            item(key = "clear-recommend") {
+                ArrowPreference(
+                    title = "清除猜你想听缓存",
+                    summary = "清空上次的推荐结果，不影响播放记录与音乐库",
+                    onClick = {
+                        graph.recommendationEngine.clearCache()
+                        Toast.makeText(context, "已清除推荐缓存", Toast.LENGTH_SHORT).show()
+                    },
+                )
+            }
+            item(key = "clear-recommend-divider") { HorizontalDivider() }
+            item(key = "model-manage") {
+                val summary = when (val status = modelStatus) {
+                    is ModelStatus.Ready -> "已下载 ${formatBytes(status.sizeBytes)} · 猜你想听本机推理"
+                    is ModelStatus.Downloading -> "模型下载中 ${(status.fraction * 100).toInt()}%"
+                    is ModelStatus.Verifying -> "模型校验中…"
+                    is ModelStatus.Failed -> "模型异常，可进入猜你想听重新下载"
+                    is ModelStatus.Absent -> if (status.partialBytes > 0L) {
+                        "未下载完（已缓存 ${formatBytes(status.partialBytes)}）"
+                    } else {
+                        "未下载（约 378 MB，按需下载）"
+                    }
+                }
+                ArrowPreference(
+                    title = "本机小模型 Qwen3-0.6B",
+                    summary = summary,
+                    enabled = modelStatus is ModelStatus.Ready ||
+                        (modelStatus as? ModelStatus.Absent)?.partialBytes?.let { it > 0L } == true,
+                    onClick = { showDeleteModel = true },
+                )
+            }
             item(key = "storage-end") { HorizontalDivider() }
 
             item(key = "about-title") { SmallTitle("关于") }
@@ -172,6 +229,19 @@ fun SettingsScreen(nav: NavController) {
                 )
             }
             item(key = "about-divider-1") { HorizontalDivider() }
+            item(key = "check-update") {
+                ArrowPreference(
+                    title = "检查更新",
+                    summary = when {
+                        updateState.available != null -> "发现新版本 v${updateState.available!!.versionName} · 应用内直接升级"
+                        updateState.checking -> "正在检查…"
+                        updateState.upToDate -> "已是最新版本 v${BuildConfig.VERSION_NAME}"
+                        else -> "当前版本 v${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）"
+                    },
+                    onClick = { nav.push(AppRoute.Update) },
+                )
+            }
+            item(key = "check-update-divider") { HorizontalDivider() }
             item(key = "changelog") {
                 ArrowPreference(
                     title = "更新日志",
@@ -185,6 +255,39 @@ fun SettingsScreen(nav: NavController) {
                     onClick = { nav.push(AppRoute.Agreement) },
                 )
             }
+        }
+    }
+
+    OverlayDialog(
+        show = showDeleteModel,
+        title = "删除本机小模型？",
+        summary = "会释放约 378 MB 空间；下次使用「猜你想听」时需要重新下载。播放记录与音乐库不受影响。",
+        onDismissRequest = { showDeleteModel = false },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+        ) {
+            FlatTextButton(
+                text = "取消",
+                onClick = { showDeleteModel = false },
+                colors = ButtonDefaults.textButtonColors(),
+                textColor = NexioTheme.colorScheme.primary,
+            )
+            FlatTextButton(
+                text = "删除模型",
+                onClick = {
+                    showDeleteModel = false
+                    scope.launch {
+                        graph.recommendationEngine.unloadModel()
+                        graph.modelManager.cancelDownload()
+                        graph.modelManager.deleteAll()
+                        Toast.makeText(context, "已删除本机小模型", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                colors = ButtonDefaults.textButtonColors(),
+                textColor = NexioTheme.colorScheme.error,
+            )
         }
     }
 }

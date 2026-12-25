@@ -31,8 +31,16 @@ sealed interface AppRoute {
         override val key: String = "local-music"
     }
 
+    data object GuessYouLike : AppRoute {
+        override val key: String = "guess-you-like"
+    }
+
     data object Settings : AppRoute {
         override val key: String = "settings"
+    }
+
+    data object Update : AppRoute {
+        override val key: String = "update"
     }
 
     data object About : AppRoute {

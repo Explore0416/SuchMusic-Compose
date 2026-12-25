@@ -222,7 +222,7 @@ object LibraryCodec {
         }
     }
 
-    private fun songsToJson(songs: List<Song>): JSONArray = JSONArray().apply {
+    fun songsToJson(songs: List<Song>): JSONArray = JSONArray().apply {
         songs.forEach { song ->
             put(
                 JSONObject().apply {
@@ -240,7 +240,7 @@ object LibraryCodec {
         }
     }
 
-    private fun songsFromJson(array: JSONArray?): List<Song> {
+    fun songsFromJson(array: JSONArray?): List<Song> {
         if (array == null) return emptyList()
         return (0 until array.length()).mapNotNull { index ->
             val obj = array.optJSONObject(index) ?: return@mapNotNull null

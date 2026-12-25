@@ -4,6 +4,8 @@ import com.suchmusic.compose.core.runCatchingIo
 import com.suchmusic.compose.data.net.GdStudioApi
 import com.suchmusic.compose.data.net.NeteaseApi
 import com.suchmusic.compose.lyrics.LrcParser
+import com.suchmusic.compose.model.AlbumSummary
+import com.suchmusic.compose.model.ArtistSummary
 import com.suchmusic.compose.model.HomeData
 import com.suchmusic.compose.model.Lyrics
 import com.suchmusic.compose.model.PlaylistDetail
@@ -11,8 +13,10 @@ import com.suchmusic.compose.model.PlaylistSummary
 import com.suchmusic.compose.model.SearchPage
 import com.suchmusic.compose.model.Song
 import com.suchmusic.compose.model.Source
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 
 /**
  * 网易云仓储：主接口 + 镜像兜底，全部异常收敛为 `Result`。
@@ -20,7 +24,7 @@ import kotlinx.coroutines.coroutineScope
 class NeteaseRepository(
     private val api: NeteaseApi,
     private val mirror: GdStudioApi,
-) : MusicRepository {
+) : MusicRepository, RecommendationSource {
 
     override suspend fun home(): HomeData = coroutineScope {
         val charts = async { runCatchingIo { api.charts().take(MAX_CHARTS) } }
@@ -93,6 +97,53 @@ class NeteaseRepository(
             onSuccess = { Result.success(it) },
             onFailure = { Result.success(Lyrics.Empty) },
         )
+    }
+
+    // ── RecommendationSource ──
+
+    override suspend fun searchArtist(name: String): ArtistSummary? {
+        val key = name.trim()
+        if (key.isEmpty()) return null
+        return retryOrNull { api.searchArtists(key, 1).firstOrNull() }
+    }
+
+    override suspend fun artistAlbums(artistId: String): List<AlbumSummary> =
+        retryOrEmpty { api.artistAlbums(artistId, 10) }
+
+    override suspend fun albumSongs(albumId: String): List<Song> =
+        retryOrEmpty { api.albumSongs(albumId) }
+
+    override suspend fun categoryPlaylists(category: String, limit: Int): List<PlaylistSummary> =
+        retryOrEmpty { api.playlistList(category, limit) }
+
+    override suspend fun hotSongs(limit: Int): List<Song> =
+        retryOrEmpty { api.playlistDetail(SOARING_CHART_ID).tracks.take(limit) }
+
+    /** 网易云对高频请求偶发 -462 / 460：小退避重试一次，其余异常返回空。 */
+    private suspend fun <T> retryOrEmpty(block: suspend () -> List<T>): List<T> {
+        repeat(2) { attempt ->
+            try {
+                return block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (attempt == 0) delay(280L)
+            }
+        }
+        return emptyList()
+    }
+
+    private suspend fun <T> retryOrNull(block: suspend () -> T?): T? {
+        repeat(2) { attempt ->
+            try {
+                return block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (attempt == 0) delay(280L)
+            }
+        }
+        return null
     }
 
     /** 搜索备选端点可能没有封面：批量补一次 song/detail。 */

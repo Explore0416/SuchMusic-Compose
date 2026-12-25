@@ -34,10 +34,12 @@ import com.suchmusic.compose.ui.nav.NavController
 
 private val Highlights = listOf(
     "NexioUI 液态玻璃设计：四档材质、G2 连续圆角、动态取色、弹簧回弹",
+    "猜你想听：本机 Qwen3-0.6B 小模型预测，离线推理、画像不上传",
+    "灵动岛歌词：通知栏 / 锁屏与小米超级岛、vivo 原子岛同步当前歌词",
     "后台播放：前台服务 + 媒体通知 + 锁屏与蓝牙控制",
     "歌词：LRC 解析、翻译配对、自动居中滚动、点句跳转",
     "本地音乐：MediaStore 扫描，和在线歌曲共用队列与自建歌单",
-    "系统均衡器预设实时生效；收藏 / 歌单 / 历史全部只存本机",
+    "系统均衡器预设实时生效；应用内检查更新与 APK 安装",
 )
 
 @Composable

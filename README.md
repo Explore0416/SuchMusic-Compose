@@ -15,6 +15,10 @@
 - **原生后台播放**：`PlaybackService` 前台服务 + 系统 `MediaSession` + 媒体通知（上一首 / 播放暂停 / 下一首）+ 锁屏与蓝牙控制；接入音频焦点（丢失自动暂停、瞬时丢失恢复、可闪避时压低音量）；播放现场退出后自动恢复（不自动播放）。
 - **音乐库**：我喜欢、最近播放、自建歌单（新建 / 重命名 / 删除 / 加歌 / 移歌）、本地音乐（MediaStore 授权扫描，与在线歌曲共用队列与歌单）。
 - **系统均衡器**：原声 / 流行 / 摇滚 / 人声 / 低音增强，直接作用于 `MediaPlayer` 的 `Equalizer`，设置持久化并在播放时自动套用。
+- **猜你想听（本机小模型）**：Qwen3-0.6B-Instruct（Q4_K_M，约 378 MB）通过 JNI + llama.cpp 在本机离线推理，模型按需下载（断点续传 + 双源 + SHA-256）。链路为「本机播放画像 → 37 个官方歌单标签封闭分类（模型 × 风格先验 × 时段融合）→ 常听歌手专辑 + 高赞分类歌单真实候选 → 模型复排 → 多样性终选 8 首」，每首附推荐理由；结果缓存 3 小时，重开秒展示。模型换成新版本或设备不支持时会自动降级为本地轻量策略。
+- **灵动岛歌词**：通知栏、锁屏与展开通知实时显示当前歌词（译文仅在合并不会超长时拼接）；小米 HyperOS 超级岛走 `miui.focus.param` v2，vivo 原子岛走 `notification.superx.*`，OPPO 系 Android 16+ 走原生 Live Updates，其余品牌标准通知兜底；设置里可一键关闭。只在句与句变化时刷新通知，不随进度每秒重建。
+- **应用内升级**：启动自动检查 `update.json`，发现新版本在首页给出可忽略的更新条；「设置 / 我的 → 检查更新」可手动检查。支持应用内下载 APK（Cloudflare 主链路、GitHub 兜底、断点续传、SHA-256 校验）并调起系统安装器；版本号接续旧版为 `1.7.0`（versionCode 184）。
+- **播放画像**：`PlayHistoryStore` 记录每首歌的播放次数、完成度、跳过与 24 小时时段分布（只存本机，最多 300 首），为猜你想听提供特征；播放器的切歌 / 完成 / 清空都会准确结算完成度。
 - **轻巧的技术底座**：只有 3 个运行时依赖（`nexioui`、`activity-compose`、`kotlinx-coroutines-android`）。网络用 `HttpURLConnection`，JSON 用系统 `org.json`，播放用系统 `MediaPlayer`，封面缓存（内存 LRU + 磁盘 LRU + 并发去重 + 降采样）全部自实现。
 - **性能细节**
   - 播放进度走独立 `StateFlow`，只有进度条、时间文本、歌词高亮、迷你条细线这几个小节点订阅；200ms 的进度刷新不会重组整页，歌词只在「跨过一句」时重组。
@@ -30,15 +34,18 @@
 | 搜索 | 历史 / 热搜 / 分页结果 / 空态与错误重试 |
 | 播放页 | 竖屏单列、≥ 600dp 左播放器右歌词；底部玻璃操作条（队列 / 音效 / 更多） |
 | 音乐库 | 我喜欢、最近播放、自建歌单、本地音乐 |
+| 猜你想听 | 模型下载 / 进度、预测步骤动效、心情与标签、推荐理由列表、播放全部 / 换一批 |
 | 播放队列 / 音效 / 添加到歌单 / 歌曲信息 | `BlurBottomSheet` 与 `OverlayDialog` 弹层 |
-| 设置 | 主题模式、材质档位、动态取色、动态背景、均衡器预设、清除缓存 / 搜索历史 |
+| 检查更新 | 当前版本、更新日志、下载进度、安装入口与未知来源授权引导 |
+| 设置 | 主题模式、材质档位、动态取色、动态背景、均衡器预设、通知 / 灵动岛歌词、清除缓存 / 搜索历史 / 推荐缓存、本机模型管理、检查更新 |
 | 关于 / 更新日志 / 用户协议与隐私 | 静态说明页 |
 
 ## 下载
 
 - 下载页：[suchmusic-compose.pages.dev](https://suchmusic-compose.pages.dev)
-- GitHub Release：[v1.0.0](https://github.com/Explore0416/SuchMusic-Compose/releases/tag/v1.0.0)
-- 直链 APK：[SuchMusic-Compose-1.0.0.apk](https://suchmusic-compose.pages.dev/SuchMusic-Compose-1.0.0.apk)
+- GitHub Release：[v1.7.0](https://github.com/Explore0416/SuchMusic-Compose/releases/tag/v1.7.0)（历史版本 `v1.0.0`、旧版归档 `v0.1.0-legacy` 均保留）
+- 直链 APK：[SuchMusic-Compose-1.7.0.apk](https://suchmusic-compose.pages.dev/SuchMusic-Compose-1.7.0.apk)
+- 本机模型（如需手动放置）：[Qwen3-0.6B-Q4_K_M.gguf](https://hf-mirror.com/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf)，SHA-256 `ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a`
 
 ## 构建
 
@@ -46,12 +53,13 @@
 
 - JDK 17+（本机验证使用 JDK 20）
 - Android SDK：`platforms;android-37.1`、`build-tools;37.0.0`
+- 改原生推理库时才需要 Android NDK 29 与 `llama.cpp` 源码（预编译 `.so` 已放进 `app/src/main/jniLibs`）
 - `local.properties` 指向 SDK（例：`sdk.dir=/opt/android-sdk`）
 
 ```bash
 ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:assembleRelease      # 需要 keystore.properties，缺省回退 debug 签名
-./gradlew :app:testDebugUnitTest    # 79 项 JVM 单元测试
+./gradlew :app:testDebugUnitTest    # 105 项 JVM 单元测试
 ```
 
 Release 签名（`keystore.properties` 不入库）：
@@ -63,7 +71,7 @@ keyAlias=suchmusic
 keyPassword=你的口令
 ```
 
-当前版本 `1.0.0`（versionCode 1），minSdk 26 / targetSdk 37 / compileSdk 37.1。
+当前版本 `1.7.0`（versionCode 184），minSdk 26 / targetSdk 37 / compileSdk 37.1。
 
 ## 代码结构
 
@@ -78,16 +86,21 @@ app/src/main/java/com/suchmusic/compose/
 │   └── store/       SettingsStore、LibraryStore（SharedPreferences + JSON 编解码）
 ├── lyrics/          LrcParser（LRC / 翻译 / offset / 增强标签）
 ├── media/           PlaybackEngine、MediaPlayerEngine（含均衡器）、AudioFocus、
-│                    PlayerController、PlaybackService、ArtworkLoader
+│                    PlayerController、PlaybackService、IslandLyrics、ArtworkLoader
+├── recommend/       TasteProfileBuilder、TasteHints、RecommendPrompts、RecommendationEngine、
+│                    ModelManager、LocalLlm（JNI）、RecommendationSource 发现调用
+├── update/          UpdateManager（清单 / 下载 / 校验 / 安装）
 └── ui/
     ├── theme/       SuchMusicTheme（动态取色、材质档位、系统栏、屏幕圆角）
     ├── nav/         AppRoute、NavController
     ├── components/  AmbientBackground、Artwork、GlassSurface、MiniPlayerBar、SongRow、
     │                PageScaffold、StateViews、SectionHeader…
-    ├── screens/     home / search / player / library / profile / settings / sheets / misc
+    ├── screens/     home / search / player / library / profile / settings / sheets / misc / recommend
     ├── MainShell.kt 主壳（底部导航 / 侧栏 + 迷你条）
     └── SuchMusicRoot.kt 主题 + 主壳 + NexioNavStack
 ```
+
+原生推理库源码在 `native/llm`：`llm_engine.cpp` 封装 llama.cpp（`generate` / `classify` / `cancel`），`suchllm_jni.cpp` 导出 JNI，`CMakeLists.txt` 可交叉编译 `arm64-v8a` / `armeabi-v7a`。
 
 更详细的设计取舍见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
@@ -96,6 +109,9 @@ app/src/main/java/com/suchmusic/compose/
 - 在线音源只接网易云音乐公开接口（免登录）；取链顺序：外链 302 → 镜像 → `enhance/player/url`。
 - 不接入账号登录、评论、每日推荐等需要登录态的能力；所有收藏 / 歌单 / 历史只保存在本机。
 - 曲库与歌词版权归网易云音乐及原作者所有，本项目为第三方客户端，仅用于学习交流与个人使用。
+- 「猜你想听」的推荐结果由本机模型与本地规则共同生成，不保证每首歌都能获取播放地址（受网易云版权 / 风控影响时会自动提示错误）。
+- 模型仅在 `arm64-v8a` / `armeabi-v7a` 上运行（覆盖绝大多数 Android 手机）；其它 ABI 自动走轻量策略。模型与 APK 分开发布，首次启用需要联网下载约 378 MB。
+- 旧 Flutter 版（包名 `com.lightningteam.suchmusic`）与本 Compose 版（`com.suchmusic.compose`）包名、签名不同，无法直接覆盖安装；首次从旧版迁移需手动卸载旧版后安装（本机数据不互通）。从本版开始，后续版本可在应用内直接升级。
 
 ## 许可证
 

@@ -126,7 +126,9 @@ class RecommendPromptsTest {
     @Test
     fun `mood label prefers specific tags over generic ones`() {
         assertEquals("治愈 · 夜晚", RecommendPrompts.moodLabel(listOf("治愈", "夜晚", "华语"), "夜晚"))
-        assertEquals("华语 · 流行", RecommendPrompts.moodLabel(listOf("华语", "流行", "经典"), "下午"))
+        assertEquals("流行 · 经典", RecommendPrompts.moodLabel(listOf("华语", "流行", "经典"), "下午"))
+        assertEquals("流行 · 快乐", RecommendPrompts.moodLabel(listOf("流行", "快乐", "民族", "舞曲"), "下午"))
+        assertEquals("粤语 · 经典", RecommendPrompts.moodLabel(listOf("粤语", "经典", "流行", "怀旧"), "早上"))
         assertEquals("夜晚 · 放松", RecommendPrompts.moodLabel(emptyList(), "夜晚"))
     }
 

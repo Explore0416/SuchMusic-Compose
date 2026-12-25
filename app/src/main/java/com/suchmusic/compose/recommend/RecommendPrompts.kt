@@ -207,8 +207,11 @@ object RecommendPrompts {
 
     // ── 展示文案 ──
 
+    /**
+     * 心情短语 = 排序最靠前的两个标签（优先去掉纯语种词，避免「华语 · 流行」这种没有情绪的画面）。
+     */
     fun moodLabel(tags: List<String>, timeSlot: String): String {
-        val specific = tags.filter { it != "华语" && it != "流行" && it != "经典" && it != "校园" }
+        val specific = tags.filterNot { it in setOf("华语", "欧美", "日语", "韩语") }
         val picked = when {
             specific.size >= 2 -> specific.take(2)
             specific.size == 1 && tags.size >= 2 -> listOf(specific[0], tags.first { it != specific[0] })

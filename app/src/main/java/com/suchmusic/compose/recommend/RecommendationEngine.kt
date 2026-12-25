@@ -153,7 +153,8 @@ class RecommendationEngine(
             RecommendPrompts.fallbackTags(profile).map { it to 0.2f }
         }
         val tags = safeRanked.map { it.first }
-        val tagWeights = safeRanked.toMap()
+        val maxTagScore = safeRanked.maxOf { it.second }.coerceAtLeast(1e-4f)
+        val tagWeights = safeRanked.associate { it.first to it.second / maxTagScore }
 
         // ── 2. 真实曲库找候选 ──
         emit(RecommendProgress(RecommendStage.Exploring, "正在「${tags.take(2).joinToString(" · ")}」的歌单与常听歌手的专辑里找歌…", 3))

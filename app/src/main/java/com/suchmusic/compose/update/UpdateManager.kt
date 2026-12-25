@@ -352,7 +352,8 @@ class UpdateManager(
     private fun manifestUrls(): List<String> {
         val stamp = System.currentTimeMillis()
         return listOf(
-            "https://suchmusic-compose.pages.dev/update.json?t=$stamp",
+            // 独立升级通道（与应用官网解耦）
+            "https://suchmusic-compose-updates.pages.dev/update.json?t=$stamp",
             "https://raw.githubusercontent.com/Explore0416/SuchMusic-Compose/main/update.json?t=$stamp",
         )
     }

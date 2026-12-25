@@ -27,8 +27,8 @@ android {
         applicationId = "com.suchmusic.compose"
         minSdk = 26
         targetSdk = 37
-        versionCode = 184
-        versionName = "1.7.0"
+        versionCode = 185
+        versionName = "1.7.1"
     }
 
     buildFeatures {

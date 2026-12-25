@@ -35,6 +35,17 @@ private data class ChangelogEntry(
 
 private val Changelog = listOf(
     ChangelogEntry(
+        version = "1.7.1",
+        date = "2026-12-25",
+        title = "独立升级通道：官网与更新服务分离",
+        items = listOf(
+            "应用内升级迁移到独立更新 Pages（suchmusic-compose-updates.pages.dev），不再依赖官网域名",
+            "官网只负责介绍与下载引导，APK 与 update.json 统一由升级通道分发",
+            "官网保留旧 /update.json 与旧安装包地址的 302 跳转，已安装的 1.7.0 也能正常发现并升级",
+            "版本号 1.7.1（185）",
+        ),
+    ),
+    ChangelogEntry(
         version = "1.7.0",
         date = "2026-12-25",
         title = "猜你想听 · 灵动岛歌词 · 应用内升级",

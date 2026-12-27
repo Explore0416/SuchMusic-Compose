@@ -34,6 +34,9 @@ import com.suchmusic.compose.ui.screens.library.CollectionScreen
 import com.suchmusic.compose.ui.screens.library.LocalMusicScreen
 import com.suchmusic.compose.ui.screens.library.PlaylistDetailScreen
 import com.suchmusic.compose.ui.screens.library.UserPlaylistDetailScreen
+import com.suchmusic.compose.ui.screens.kugou.KugouAccountScreen
+import com.suchmusic.compose.ui.screens.kugou.KugouFeedScreen
+import com.suchmusic.compose.ui.screens.kugou.KugouPlaylistsScreen
 import com.suchmusic.compose.ui.screens.misc.AboutScreen
 import com.suchmusic.compose.ui.screens.misc.AgreementScreen
 import com.suchmusic.compose.ui.screens.misc.ChangelogScreen
@@ -147,5 +150,8 @@ private fun RouteContent(route: AppRoute, nav: NavController) {
         AppRoute.Changelog -> ChangelogScreen(nav = nav)
         AppRoute.Agreement -> AgreementScreen(nav = nav)
         AppRoute.ErrorLog -> ErrorLogScreen(nav = nav)
+        is AppRoute.KugouAccount -> KugouAccountScreen(route = route, nav = nav)
+        AppRoute.KugouPlaylists -> KugouPlaylistsScreen(nav = nav)
+        is AppRoute.KugouFeed -> KugouFeedScreen(route = route, nav = nav)
     }
 }

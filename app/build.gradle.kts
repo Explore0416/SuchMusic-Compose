@@ -27,8 +27,8 @@ android {
         applicationId = "com.suchmusic.compose"
         minSdk = 26
         targetSdk = 37
-        versionCode = 187
-        versionName = "1.8.0"
+        versionCode = 188
+        versionName = "1.9.0"
     }
 
     buildFeatures {
@@ -82,6 +82,7 @@ dependencies {
     implementation(libs.nexioui)
     implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

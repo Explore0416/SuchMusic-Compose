@@ -5,11 +5,13 @@ import com.suchmusic.compose.data.net.GdStudioApi
 import com.suchmusic.compose.data.net.HttpFetcher
 import com.suchmusic.compose.data.net.NeteaseApi
 import com.suchmusic.compose.data.net.UrlHttpFetcher
+import com.suchmusic.compose.data.repo.MusicSourceRouter
 import com.suchmusic.compose.data.repo.NeteaseRepository
 import com.suchmusic.compose.data.store.LibraryStore
 import com.suchmusic.compose.data.store.PlayHistoryStore
 import com.suchmusic.compose.data.store.RecommendationStore
 import com.suchmusic.compose.data.store.SettingsStore
+import com.suchmusic.compose.data.store.SourceSettings
 import com.suchmusic.compose.data.store.SharedPrefsStore
 import com.suchmusic.compose.media.AndroidAudioFocus
 import com.suchmusic.compose.media.ArtworkLoader
@@ -18,6 +20,10 @@ import com.suchmusic.compose.media.PlaybackService
 import com.suchmusic.compose.media.PlayerController
 import com.suchmusic.compose.recommend.ModelManager
 import com.suchmusic.compose.recommend.RecommendationEngine
+import com.suchmusic.compose.kugou.KugouApi
+import com.suchmusic.compose.kugou.KugouCredentials
+import com.suchmusic.compose.kugou.KugouDeviceManager
+import com.suchmusic.compose.kugou.KugouPlatform
 import com.suchmusic.compose.update.UpdateManager
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +56,14 @@ class AppGraph(context: Context) {
 
     val repository: NeteaseRepository = NeteaseRepository(api, mirror)
 
+    // ── 酷狗概念版 / 酷狗音乐多音源 ──
+    val sourceSettings: SourceSettings = SourceSettings(prefs)
+    val kugouCredentials: KugouCredentials = KugouCredentials(prefs)
+    val kugouDeviceManager: KugouDeviceManager = KugouDeviceManager(prefs)
+    val kugouLiteApi: KugouApi = KugouApi(KugouPlatform.Lite, kugouDeviceManager, kugouCredentials)
+    val kugouStdApi: KugouApi = KugouApi(KugouPlatform.Standard, kugouDeviceManager, kugouCredentials)
+    val musicRouter: MusicSourceRouter = MusicSourceRouter(repository, kugouLiteApi, kugouStdApi, sourceSettings)
+
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** 0.6B 本机小模型：下载 / 校验 / 删除。 */
@@ -78,7 +92,7 @@ class AppGraph(context: Context) {
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val playerController: PlayerController = PlayerController(
-        repo = repository,
+        repo = musicRouter,
         library = libraryStore,
         settings = settingsStore,
         engine = MediaPlayerEngine(appContext),

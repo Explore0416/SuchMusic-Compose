@@ -61,7 +61,8 @@ fun SearchScreen(
     val library by graph.libraryStore.state.collectAsState()
     val likedKeys = remember(library.liked) { library.liked.mapTo(HashSet()) { it.key } }
 
-    LaunchedEffect(Unit) { state.loadHotIfNeeded() }
+    val currentSource by graph.musicRouter.currentSource.collectAsState()
+    LaunchedEffect(currentSource) { state.syncSource(currentSource.id) }
 
     Column(modifier = Modifier.fillMaxSize().padding(padding)) {
         SearchBar(

@@ -43,6 +43,19 @@ class SearchState(
     private var nextOffset = 0
     private var token = 0
 
+    private var loadedSourceId: String? = null
+
+    fun syncSource(sourceId: String) {
+        if (loadedSourceId == sourceId) {
+            loadHotIfNeeded()
+            return
+        }
+        loadedSourceId = sourceId
+        hot = Loadable.Idle
+        loadHot()
+        if (query.isNotBlank()) submit(query)
+    }
+
     fun loadHotIfNeeded() {
         if (hot is Loadable.Idle) loadHot()
     }

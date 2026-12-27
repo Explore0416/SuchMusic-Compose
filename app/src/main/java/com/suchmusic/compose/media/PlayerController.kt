@@ -241,7 +241,7 @@ class PlayerController(
             error = null,
             durationMs = song.durationMs.takeIf { it > 0L } ?: _state.value.durationMs,
             lyrics = Lyrics.Empty,
-            lyricsLoading = song.source == Source.Netease,
+            lyricsLoading = song.source != Source.Local,
         )
 
         loadLyrics(song, token)

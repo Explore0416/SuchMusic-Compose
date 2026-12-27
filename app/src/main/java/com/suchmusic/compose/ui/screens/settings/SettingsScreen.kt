@@ -39,6 +39,7 @@ import com.suchmusic.compose.BuildConfig
 import com.suchmusic.compose.core.CrashLog
 import com.suchmusic.compose.core.formatBytes
 import com.suchmusic.compose.data.store.EqPreset
+import com.suchmusic.compose.model.Source
 import com.suchmusic.compose.data.store.MaterialLevel
 import com.suchmusic.compose.data.store.ThemeMode
 import com.suchmusic.compose.recommend.ModelStatus
@@ -61,6 +62,8 @@ fun SettingsScreen(nav: NavController) {
     val library by graph.libraryStore.state.collectAsState()
     val modelStatus by graph.modelManager.status.collectAsState()
     val updateState by graph.updateManager.state.collectAsState()
+    val currentSource by graph.musicRouter.currentSource.collectAsState()
+    val fallbackEnabled by graph.musicRouter.fallbackEnabled.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var cacheSize by remember { mutableStateOf<Long?>(null) }
@@ -128,6 +131,34 @@ fun SettingsScreen(nav: NavController) {
                 )
             }
             item(key = "appearance-end") { HorizontalDivider() }
+
+            item(key = "source-title") { SmallTitle("音源") }
+            item(key = "source-select") {
+                val options = listOf(Source.Netease, Source.Kugou, Source.KugouStd)
+                OptionDropdownMenu(
+                    entry = DropdownEntry(
+                        items = options.map { src ->
+                            DropdownItem(
+                                text = src.label,
+                                selected = currentSource == src,
+                                onClick = { graph.musicRouter.switchSource(src) },
+                            )
+                        },
+                    ),
+                    title = "音乐音源",
+                    summary = currentSource.label,
+                )
+            }
+            item(key = "source-divider") { HorizontalDivider() }
+            item(key = "source-fallback") {
+                SwitchPreference(
+                    checked = fallbackEnabled,
+                    onCheckedChange = { graph.musicRouter.setFallbackEnabled(it) },
+                    title = "失败自动回退网易云",
+                    summary = "酷狗未取到完整音源时，按歌名与歌手自动匹配网易云完整版",
+                )
+            }
+            item(key = "source-end") { HorizontalDivider() }
 
             item(key = "playback-title") { SmallTitle("播放") }
             item(key = "eq-preset") {

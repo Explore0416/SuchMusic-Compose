@@ -235,6 +235,9 @@ object LibraryCodec {
                     song.fee?.let { put("fee", it) }
                     put("source", song.source.id)
                     song.localUri?.let { put("localUri", it) }
+                    song.hash?.let { put("hash", it) }
+                    song.albumId?.let { put("albumId", it) }
+                    song.albumAudioId?.let { put("albumAudioId", it) }
                 },
             )
         }
@@ -255,8 +258,11 @@ object LibraryCodec {
                 coverUrl = obj.optString("coverUrl").takeIf { it.isNotBlank() && it != "null" },
                 durationMs = obj.optLong("durationMs", 0L),
                 fee = if (obj.has("fee")) obj.optInt("fee") else null,
-                source = if (obj.optString("source") == Source.Local.id) Source.Local else Source.Netease,
+                source = Source.fromId(obj.optString("source")),
                 localUri = obj.optString("localUri").takeIf { it.isNotBlank() && it != "null" },
+                hash = obj.optString("hash").takeIf { it.isNotBlank() && it != "null" },
+                albumId = obj.optString("albumId").takeIf { it.isNotBlank() && it != "null" },
+                albumAudioId = obj.optString("albumAudioId").takeIf { it.isNotBlank() && it != "null" },
             )
         }
     }

@@ -6,6 +6,7 @@ activityCompose = "1.13.0"
 coroutines = "1.11.0"
 junit = "4.13.2"
 orgJson = "20231013"
+zxing = "3.5.3"
 
 [libraries]
 nexioui = { module = "com.github.HaoZai000.NexioUI:nexioui", version.ref = "nexioui" }
@@ -15,6 +16,7 @@ kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutine
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 junit = { module = "junit:junit", version.ref = "junit" }
 org-json = { module = "org.json:json", version.ref = "orgJson" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

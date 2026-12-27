@@ -33,7 +33,8 @@ import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.suchmusic.compose.core.formatCount
-import com.suchmusic.compose.data.repo.MusicRepository
+import com.suchmusic.compose.data.repo.MusicSourceRouter
+import com.suchmusic.compose.model.Source
 import com.suchmusic.compose.model.PlaylistDetail
 import com.suchmusic.compose.ui.components.AppIcon
 import com.suchmusic.compose.ui.components.Artwork
@@ -49,7 +50,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 private class PlaylistDetailState(
-    private val repo: MusicRepository,
+    private val repo: MusicSourceRouter,
+    private val source: Source,
+    private val fallbackName: String,
     private val scope: CoroutineScope,
 ) {
     var loading by mutableStateOf(false)
@@ -72,7 +75,7 @@ private class PlaylistDetailState(
         loading = true
         error = null
         scope.launch {
-            repo.playlistDetail(id).fold(
+            repo.playlistDetail(source, id, fallbackName).fold(
                 onSuccess = {
                     detail = it
                     error = null
@@ -94,11 +97,11 @@ private class PlaylistDetailState(
 fun PlaylistDetailScreen(route: AppRoute.PlaylistDetail, nav: NavController) {
     val graph = LocalGraph.current
     val scope = rememberCoroutineScope()
-    val state = remember(route.id) { PlaylistDetailState(graph.repository, scope) }
+    val state = remember(route.source, route.id) { PlaylistDetailState(graph.musicRouter, route.source, route.name, scope) }
     val library by graph.libraryStore.state.collectAsState()
     val likedKeys = remember(library.liked) { library.liked.mapTo(HashSet()) { it.key } }
 
-    LaunchedEffect(route.id) { state.loadIfNeeded(route.id) }
+    LaunchedEffect(route.source, route.id) { state.loadIfNeeded(route.id) }
 
     val detail = state.detail
     PageScaffold(
@@ -195,7 +198,7 @@ private fun PlaylistHeader(
                 )
                 NexioText(
                     text = buildString {
-                        append("${detail.tracks.size} 首")
+                        append("${detail.tracks.size} 首 · ${detail.source.label}")
                         detail.updateFrequency?.let { append(" · $it") }
                         if (detail.playCount > 0L) append(" · ${formatCount(detail.playCount)} 播放")
                     },

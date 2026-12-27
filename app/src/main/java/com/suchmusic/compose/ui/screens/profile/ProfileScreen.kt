@@ -74,6 +74,8 @@ fun ProfileScreen(
     val update by graph.updateManager.state.collectAsState()
     val recommendation by graph.recommendationEngine.cached.collectAsState()
     val modelStatus by graph.modelManager.status.collectAsState()
+    val kugouAccounts by graph.kugouCredentials.accounts.collectAsState()
+    val currentSource by graph.musicRouter.currentSource.collectAsState()
     val hasCrashLog = remember { CrashLog.latestFile(context) != null }
 
     LazyColumn(
@@ -128,6 +130,47 @@ fun ProfileScreen(
                         onClick = { nav.push(AppRoute.LocalMusic) },
                     )
                 }
+            }
+        }
+
+        item(key = "profile-kugou-title") {
+            SectionHeader(title = "音源与酷狗账号", subtitle = "当前音源：${currentSource.label}")
+        }
+        item(key = "profile-kugou") {
+            val lite = kugouAccounts[com.suchmusic.compose.kugou.KugouPlatform.Lite]
+            val std = kugouAccounts[com.suchmusic.compose.kugou.KugouPlatform.Standard]
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                cornerRadius = CardDefaults.CornerRadius,
+                insideMargin = PaddingValues(vertical = 4.dp),
+                colors = CardDefaults.defaultColors(color = NexioTheme.colorScheme.surfaceContainer),
+            ) {
+                ProfileEntry(
+                    icon = NexioIcons.Music,
+                    title = "酷狗概念版",
+                    summary = if (lite?.isLoggedIn == true) {
+                        "已登录 · uid ${lite.userId} · 可领每日免费 VIP"
+                    } else {
+                        "扫码登录后可领每日免费 VIP、听完整 VIP 曲库"
+                    },
+                    endText = if (lite?.isLoggedIn == true) "管理" else "登录",
+                    onClick = { nav.push(AppRoute.KugouAccount("lite")) },
+                )
+                HorizontalDivider()
+                ProfileEntry(
+                    icon = NexioIcons.Music,
+                    title = "酷狗音乐（标准版）",
+                    summary = if (std?.isLoggedIn == true) "已登录 · uid ${std.userId}" else "标准版账号扫码登录",
+                    endText = if (std?.isLoggedIn == true) "管理" else "登录",
+                    onClick = { nav.push(AppRoute.KugouAccount("standard")) },
+                )
+                HorizontalDivider()
+                ProfileEntry(
+                    icon = NexioIcons.Playlist,
+                    title = "酷狗歌单",
+                    summary = "我的歌单、每日推荐、私人 FM、排行榜与链接导入",
+                    onClick = { nav.push(AppRoute.KugouPlaylists) },
+                )
             }
         }
 

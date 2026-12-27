@@ -2,10 +2,18 @@ package com.suchmusic.compose.model
 
 import androidx.compose.runtime.Immutable
 
-/** 音源类型。当前版本接网易云公开接口，本地音乐走 MediaStore。 */
-enum class Source(val id: String) {
-    Netease("ne"),
-    Local("local"),
+/** 音源类型：网易云公开接口、酷狗概念版、酷狗音乐（标准版）与本机音频。 */
+enum class Source(val id: String, val label: String) {
+    Netease("ne", "网易云"),
+    Kugou("kugou", "酷狗概念版"),
+    KugouStd("kugou_std", "酷狗音乐"),
+    Local("local", "本地音乐");
+
+    val isKugou: Boolean get() = this == Kugou || this == KugouStd
+
+    companion object {
+        fun fromId(raw: String?): Source = entries.firstOrNull { it.id == raw } ?: Netease
+    }
 }
 
 /**
@@ -27,10 +35,16 @@ data class Song(
     val fee: Int? = null,
     val source: Source = Source.Netease,
     val localUri: String? = null,
+    /** 酷狗音频 hash（取链 / 歌词检索必需）。 */
+    val hash: String? = null,
+    /** 酷狗 album_id。 */
+    val albumId: String? = null,
+    /** 酷狗 album_audio_id（MixSongID）。 */
+    val albumAudioId: String? = null,
 ) {
     /** 跨音源唯一的稳定 key（列表 key / 收藏去重 / 队列匹配）。 */
     val key: String
-        get() = if (source == Source.Local) "local:${localUri ?: id}" else "ne:$id"
+        get() = if (source == Source.Local) "local:${localUri ?: id}" else "${source.id}:$id"
 
     val isVip: Boolean get() = fee == 1 || fee == 4
 
@@ -66,6 +80,8 @@ data class PlaylistSummary(
     val description: String? = null,
     /** 是否来自榜单（决定详情页副标题显示「更新频率」还是「播放量」）。 */
     val isChart: Boolean = false,
+    /** 歌单所属音源（酷狗歌单 id 为 `collection_...`，榜单 id 为数字 rankid）。 */
+    val source: Source = Source.Netease,
 )
 
 /** 歌单 / 榜单详情。 */
@@ -79,6 +95,7 @@ data class PlaylistDetail(
     val updateFrequency: String? = null,
     val tags: List<String> = emptyList(),
     val tracks: List<Song> = emptyList(),
+    val source: Source = Source.Netease,
 )
 
 /** 歌手摘要（推荐引擎用）。 */

@@ -8,9 +8,12 @@ UI (Compose + NexioUI)
   ▼
 AppGraph（手动依赖容器，Application 级单例）
   ├─ PlayerController ── PlaybackEngine(MediaPlayer + Equalizer) / AudioFocus
-  │                    ├─ MusicRepository ── NeteaseApi ── HttpFetcher(HttpURLConnection)
-  │                    │                   └─ GdStudioApi（镜像兜底）
-  │                    └─ SettingsStore / LibraryStore / PlayHistoryStore（SharedPreferences）
+  │                    ├─ MusicRepository = MusicSourceRouter（多音源路由）
+  │                    │    ├─ NeteaseRepository ── NeteaseApi + GdStudioApi（镜像兜底）
+  │                    │    └─ KugouApi（Lite / Std 双实例）── KugouHttp(HttpURLConnection)
+  │                    │         ├─ KugouSign / KugouCrypto（MD5 签名 + AES/RSA）
+  │                    │         └─ KugouDeviceManager（v2 设备注册 dfid）+ KugouCredentials（分区凭证）
+  │                    └─ SettingsStore / SourceSettings / LibraryStore / PlayHistoryStore（SharedPreferences）
   ├─ RecommendationEngine
   │   ├─ TasteProfileBuilder（播放画像） + TasteHints（本地风格先验）
   │   ├─ LocalLlm → libsuchllm.so（llama.cpp，JNI）
@@ -29,7 +32,7 @@ AppGraph（手动依赖容器，Application 级单例）
 
 | 决策 | 原因 |
 | --- | --- |
-| 不用 Media3 / ExoPlayer | `MediaPlayer` 支持 https 流媒体、content://、`prepareAsync`、`Equalizer`、`setWakeMode`，零额外依赖；release APK 约 11MB。 |
+| 不用 Media3 / ExoPlayer | `MediaPlayer` 支持 https 流媒体、content://、`prepareAsync`、`Equalizer`、`setWakeMode`，零额外依赖；release APK 约 23 MB（含 arm64/armeabi-v7a 的 llama.cpp 推理库）。 |
 | 不用 OkHttp / 图片库 / JSON 库 | 业务只需要 GET / POST 表单 / 读 302 Location / 下载图片；`org.json` 是系统自带。 |
 | 不用 navigation-compose / 第三方页面栈 | 自写 60 行的 `NavController` + `AnimatedContent` + `BackHandler`：页面组合与系统返回完全可控，各 Android 版本行为一致；玻璃与转场都保持 NexioUI 语义。 |
 | 进度与状态分离 | `PlayerState` 只放事件型状态；播放进度单独 `StateFlow<Long>`，UI 只有进度条 / 时间 / 歌词高亮 / 迷你条细线订阅它。 |
@@ -106,21 +109,64 @@ PlayHistoryStore + LibraryStore
 - 清单：`https://suchmusic-compose-updates.pages.dev/update.json`，失败回退 GitHub raw 同名文件；带时间戳绕开 CDN 缓存，返回 HTML 时判为无效源。
 - 启动自动检查一次；有更新时首页顶部显示可忽略的更新条，设置与「我的」都有「检查更新」入口。
 - 下载：Cloudflare 主链路、GitHub Release 兜底、`.part` 断点续传、可选 `sha256` 校验；完成后用 `FileProvider` + `ACTION_VIEW` 调起系统安装器；Android 8+ 首次需跳转「允许安装未知应用」。
-- 版本号接续旧版序列：当前 `1.8.0` / `versionCode 187`（1.7.2 = 186 修复平板宽屏内容区，1.7.1 = 185 拆分独立升级通道，1.7.0 = 184 为首个功能大版本，旧 Flutter 版最后一版为 `1.6.1` / `183`）。
+- 版本号接续旧版序列：当前 `1.9.0` / `versionCode 188`（1.8.0 = 187 重做「我的」与页面导航，1.7.2 = 186 修复平板宽屏内容区，1.7.1 = 185 拆分独立升级通道，1.7.0 = 184 为首个功能大版本，旧 Flutter 版最后一版为 `1.6.1` / `183`）。
 - 二级页骨架 `PageScaffold`：录制层（`layerBackdrop(alwaysRecord = true)`）只画 `AmbientBackground` 与内容；玻璃顶栏 / 返回按钮作为兄弟层覆盖其上，遵循 NexioUI 不能自采样的铁律。
 - 主壳内的搜索栏不采样玻璃（实色样式），避免位于录制层内时采到自己。
-- 「我的」页：听众卡片 + 我喜欢 / 最近播放 / 自建歌单 / 本地音乐快捷入口 + 猜你想听 / 设置 / 检查更新 / 关于 / 更新日志 / 用户协议 / 错误日志，全部为真实页面跳转。
+- 「我的」页：听众卡片 + 我喜欢 / 最近播放 / 自建歌单 / 本地音乐快捷入口 + 音源与酷狗账号（酷狗概念版、酷狗音乐标准版、酷狗歌单）+ 猜你想听 / 设置 / 检查更新 / 关于 / 更新日志 / 用户协议 / 错误日志，全部为真实页面跳转。
 - 崩溃日志：`CrashLog` 在 `Application.onCreate` 最先安装未捕获异常处理器，最多保留 3 份写入私有目录，`ErrorLogScreen` 可查看、复制与清除。
 
-## 8. 测试
+## 8. 酷狗多音源架构
 
-`./gradlew :app:testDebugUnitTest` 共 107 项 JVM 单测（不需要模拟器）：
+参考了 GitHub 上仍在维护的 `MakcRe/KuGouMusicApi`（2026-12 活跃）、`MoeKoeMusic` 等实现，并对每个关键接口做了线上实测校准（不是照搬旧代码或已失效接口）。
+
+### 8.1 平台与凭证隔离
+
+- `KugouPlatform` 分 `Lite`（酷狗概念版，`Source.Kugou`）与 `Standard`（酷狗音乐标准版，`Source.KugouStd`）：两者盐值、`clientver`、接口域名（`gateway.kugou.com` 等）与登录凭证不同。
+- `KugouCredentials` 按平台分别存 `token` / `userId`（SharedPreferences），概念版领的每日 VIP 只对概念版生效；`parsePastedText` 支持直接粘贴 JSON 或 `token + userid` 文本。
+- `Song` 额外携带 `source`、`hash`（小写 FileHash）、`albumId`、`albumAudioId`（MixSongID），`Song.key = "${source.id}:$id"`，保证跨来源收藏 / 队列 / 列表 key 唯一；`LibraryCodec` 持久化全部新字段。
+
+### 8.2 签名、加密与设备注册
+
+- 请求参数签名：`webSignature`（`params` 排序拼接 + 盐 + body md5）与 `androidSignature`（Lite / Standard 盐不同），`key = md5(hash + salt)` 用于取链 `playKey` 与参数 `paramsKey`。
+- `KugouCrypto`：歌单接口 AES-CBC 参数加解密 + RSA 公钥加密（设备注册安全串）。
+- **设备注册（dfid）**：线上 `/risk/v3/r_register_dev` 返回非预期结构，实测 `/risk/v2/r_register_dev` 稳定；参数必须带真实 GUID 形式的 `uuid`（不能是 `-`）与 `dfid=""`，AES key/iv 取 `md5(aesKey6位小写)` 前 16 / 后 16 字符，body 为 AES 后 base64，走 `androidSignature(..., body=astr)`，解密响应后缓存 `data.dfid`（`KugouDeviceManager` 持久化）。
+
+### 8.3 取链与「60 秒试听片段」识别（关键坑）
+
+- 取链接口：`GET https://gateway.kugou.com/v5/url`，同时带 `key`（`encryptKey`）和 `signature`，以及 `pid=411`、`pidversion=3001`、`clientver=11430` 等客户端标识。
+- 酷狗对**无权限的 VIP 歌曲**不会报错，而是返回一个 **60 秒试听片段**，且 `timeLength` 字段谎报整曲时长！实测特征：
+  - **完整音频**：URL 路径含 `/yp/full/` 且 `priv_status=1`；
+  - **试听片段**：URL 路径含 `/p_...` 等分段路径、`priv_status=0`、`IsFreePart=1`。
+- `KugouParser.extractPlayUrl` 返回 `KugouUrlResult(url, isPreview)`，明确标记 `isPreview`，`MusicSourceRouter` **绝不把片段直接当整曲播放**。
+
+### 8.4 MusicSourceRouter：按来源路由 + 跨源回退
+
+- **首页 / 搜索 / 热搜**：跟随 `SourceSettings.current`（网易云 / 酷狗概念版 / 酷狗音乐）路由；酷狗热搜接口已失效，给一组通用热门词。
+- **取链 / 歌词**：严格按 `song.source` 路由（因此「我喜欢」里同时存网易云与酷狗歌曲也能各自正确播放、各出各的歌词；酷狗歌词走歌词搜索 + base64 下载解码成 LRC）。
+- **VIP 自动回退网易云**（`fallbackEnabled`，默认开）：
+  1. 先用歌曲自身来源（酷狗）取链；若拿到完整直链（`!isPreview`）直接用；
+  2. 若只拿到片段或失败且开启回退：用「歌名 + 歌手」（失败再退纯歌名）搜网易云，交给 `SongMatcher` 按规范化歌名（去括号后缀 / 大小写 / 空白）+ 歌手交集挑选最匹配项，取网易云完整地址，并经 `fallbackHint` 在主壳弹 Toast「酷狗未取到完整音源，已回退网易云」；
+  3. 若回退也失败但酷狗有片段：播放片段并 Toast 明确提示「当前仅获取到酷狗试听片段」，不静默欺骗用户。
+- **完整 VIP 曲库玩法**：用户在「酷狗概念版」页扫码登录概念版 → 一键调用 `/youth/day/vip` 领取每日免费 VIP（另可升级概念版 VIP）→ 之后概念版 `songUrl` 直接返回完整 VIP 音源。`KugouFeedScreen` 每日推荐免登录可用，私人 FM 未登录时用每日推荐兜底。
+- **歌单详情路由**：`AppRoute.PlaylistDetail` 带 `source`；`PlaylistDetailState` 调 `musicRouter.playlistDetail(source, id, name)`，按 `collection_` 前缀区分酷狗普通歌单与排行榜（`rankSongs`）。酷狗链接导入支持分享链接、`collection_...` ID 等，`resolvePlaylistId` 解析后直接打开详情页。
+
+### 8.5 扫码登录与二维码
+
+- 走酷狗移动端 / 网页登录二维码接口创建 `qrKey`，App 用纯 JVM 的 `com.google.zxing:core`（本地生成 Bitmap，不经任何第三方二维码图片服务）渲染二维码。
+- 轮询接口状态：未扫码 / 已扫码待确认 / 成功（拿到 token + userid 落盘）/ 过期（自动换码或一键刷新）；协程在离开页面时取消，不泄漏轮询任务。
+
+## 9. 测试
+
+`./gradlew :app:testDebugUnitTest` 常规 **124 项 JVM 单测**（不需要模拟器）+ 1 项可选联网实测（默认 `assumeTrue` 跳过，共 125 个报告用例）：
 
 - `LrcParserTest`：多时间戳、小数位、offset、增强标签、翻译配对、二分查找。
 - `NeteaseParserTest`：搜索 / 热搜 / 榜单 / 推荐歌单 / 新歌 / 歌单详情 / 歌词 / 镜像搜索 / URL 归一化 / 错误码。
+- `KugouSignTest` / `KugouCryptoTest`：酷狗 Web / Android 签名固定向量、playKey / paramsKey、AES-CBC 加解密、RSA 加密。
+- `KugouParserTest`：搜索结果字段映射（FileHash / MixSongID / `{size}` 封面）、**片段与完整直链判定**、歌单 / 榜单 / 用户歌单解析。
+- `KugouFlowTest`：设备注册请求参数（真实 GUID uuid、空 dfid、AES body 与签名）、凭证按平台隔离、跨源 `SongMatcher` 匹配、`MusicSourceRouter` 片段回退与来源路由。
+- `KugouLiveNetworkTest`：默认跳过；设 `KG_LIVE=1` 时真实请求酷狗接口验证搜索、非 VIP 完整直链、VIP 片段判定、歌词、榜单、推荐歌单、每日推荐与扫码二维码。
 - `PlayerControllerTest`：完整播放状态机（预加载、暂停恢复、恢复现场、模式切换、播完行为、随机、删除、清空、失败重试、过期结果丢弃、seek 夹取、焦点事件、缓冲、ticker、均衡器、歌词、释放）。
 - `LibraryStoreTest` / `SettingsStoreTest` / `RecommendationStoreTest`：持久化、去重、上限、坏数据降级、推荐缓存。
-- `RecommendPromptsTest` / `TasteProfileBuilderTest` / `RecommendationEngineTest`：画像聚合、标签融合（健身 / 粤语通勤 / 怀旧 / 冷启动）、噪声过滤、身份归一化、候选去重与多样性、排除已听、推荐结果落盘。
-- `IslandLyricsTest`：品牌识别、歌词行边界、翻译合并长度、空歌词兜底。
-- `NavControllerTest`：页面栈 push 去重、pop / lastPopped、popToMain。
-- `DynamicColorTest` / `EqualizerCurveTest` / `FormatTest`：动态取色对比度、均衡器曲线、格式化。
+- `RecommendPromptsTest` / `TasteProfileBuilderTest` / `RecommendationEngineTest`：画像聚合、标签融合、噪声过滤、身份归一化、候选去重与多样性、推荐结果落盘。
+- `IslandLyricsTest` / `NavControllerTest` / `DynamicColorTest` / `EqualizerCurveTest` / `FormatTest`：歌词行与品牌、页面栈、动态取色对比度、均衡器曲线、格式化。
+- 另在发版前用临时接入的 Robolectric（JDK 25 + SDK 35 离线运行时）对手机（393dp）与平板（840dp）真点击过「我的 → 酷狗概念版 / 标准版 / 酷狗歌单 → 每日推荐 / 私人 FM / 导入 → 设置切音源 → 首页 / 搜索」全链路，确认零崩溃后移除临时测试依赖。

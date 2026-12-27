@@ -83,9 +83,14 @@ class HomeState(
         private set
     var error by mutableStateOf<String?>(null)
         private set
+    private var loadedSourceId: String? = null
 
-    fun loadIfNeeded() {
-        if (data == null && !loading) load()
+    fun loadIfNeeded(sourceId: String = "ne") {
+        if (loadedSourceId != sourceId) {
+            loadedSourceId = sourceId
+            data = null
+        }
+        if (data == null && !loading) load(force = true)
     }
 
     fun refresh() = load(force = true)
@@ -126,7 +131,8 @@ fun HomeScreen(
     val graph = LocalGraph.current
     val update by graph.updateManager.state.collectAsState()
     val guessPreview by graph.recommendationEngine.cached.collectAsState()
-    LaunchedEffect(Unit) { state.loadIfNeeded() }
+    val currentSource by graph.musicRouter.currentSource.collectAsState()
+    LaunchedEffect(currentSource) { state.loadIfNeeded(currentSource.id) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding),
@@ -144,6 +150,7 @@ fun HomeScreen(
         }
         item(key = "header") {
             HomeHeader(
+                sourceLabel = currentSource.label,
                 refreshing = state.refreshing,
                 onRefresh = { state.refresh() },
                 onOpenSearch = onOpenSearch,
@@ -270,6 +277,7 @@ private fun PlaylistSectionContent(
 
 @Composable
 private fun HomeHeader(
+    sourceLabel: String,
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onOpenSearch: () -> Unit,

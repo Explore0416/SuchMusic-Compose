@@ -4,21 +4,27 @@ import com.suchmusic.compose.data.repo.RecommendationSource
 import com.suchmusic.compose.data.store.LibraryStore
 import com.suchmusic.compose.data.store.PlayHistoryStore
 import com.suchmusic.compose.data.store.RecommendationStore
+import com.suchmusic.compose.data.store.TasteFeedbackStore
 import com.suchmusic.compose.model.PlaylistSummary
 import com.suchmusic.compose.model.Recommendation
 import com.suchmusic.compose.model.RecommendedSong
 import com.suchmusic.compose.model.Song
 import java.io.File
 import java.util.Calendar
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -30,7 +36,7 @@ enum class RecommendStage { Reading, WakingModel, Understanding, Exploring, Pick
 data class RecommendProgress(
     val stage: RecommendStage,
     val message: String,
-    /** 0..5，用于进度点。 */
+    /** 0..6，用于进度点。 */
     val step: Int,
 )
 
@@ -44,6 +50,7 @@ private data class Candidate(
     var score: Double = 0.0,
     var fromFavorite: Boolean = false,
     var favoriteArtist: String? = null,
+    var similarToName: String? = null,
     var albumName: String = "",
     var playlistName: String? = null,
     var playlistTag: String? = null,
@@ -51,6 +58,7 @@ private data class Candidate(
 ) {
     val groupKey: String
         get() = when {
+            similarToName != null -> "simi:$similarToName"
             fromFavorite -> "fav:${favoriteArtist.orEmpty()}"
             playlistTag != null -> "tag:$playlistTag"
             else -> "chart"
@@ -58,16 +66,15 @@ private data class Candidate(
 }
 
 /**
- * 「猜你想听」推荐引擎。
+ * 「猜你想听」混合智能推荐引擎（低占用 + 多路召回 + 本机在线学习 + 可选本机 Qwen3-0.6B 语义增强）。
  *
- * 完整链路（全部在本机跑）：
- * 1. 本机播放画像 → 画像文本（次数、完成率、最近、喜欢、跳过、时段）
- * 2. Qwen3-0.6B 用条件对数似然在 27 个官方歌单标签里选出最贴合此刻的标签（封闭集合，输出不会漂）
- * 3. 用模型标签去真实曲库找候选：常听歌手的专辑冷门曲 + 高赞分类歌单曲目
- * 4. 0.6B 对候选短名单再做一次偏好打分（与确定性分数融合，只做微调不做主排序）
- * 5. 去重、过滤伴奏 / 翻唱 / 现场 / 过短过长，按歌手与来源做多样性约束，生成逐首推荐理由
- *
- * 任意一步模型失败都自动降级为确定性的时段策略，不会让页面空着。
+ * 完整链路（全部本机运算，画像不出设备）：
+ * 1. 读取本机听歌画像（24h 个人时段分布 + 完成率 + 跳过 + 喜欢 + 此刻正在播放 + 在线正负反馈权重）
+ * 2. 并行预召回协同过滤相似歌曲（`similarSongs`）与常听歌手金曲（`artistTopSongs`），同时按需唤醒本机 0.6B（`nCtx=512` 省一半 KV 显存）
+ * 3. 标签理解（小模型语义 × 本地先验 × 在线反馈 × 个人时段），抓取高赞氛围歌单
+ * 4. 过滤已拉黑曲目、冷却近期已推曲目（保证「换一批」次次新鲜）、叠加在线正负反馈权重
+ * 5. 可选 0.6B 候选复排 + 多样性终选 8 首 + 拟人化推荐理由
+ * 6. 推理结束 45 秒空闲自动释放原生模型句柄，避免 ~450MB 原生内存常驻
  */
 class RecommendationEngine(
     private val source: RecommendationSource,
@@ -76,12 +83,16 @@ class RecommendationEngine(
     private val models: ModelManager,
     private val cache: RecommendationStore,
     private val uiDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    private val feedback: TasteFeedbackStore? = null,
+    private val nowPlayingProvider: () -> Song? = { null },
+    private val ioScope: CoroutineScope? = null,
 ) {
     private val mutex = Mutex()
-    private val netSemaphore = Semaphore(3)
+    private val netSemaphore = Semaphore(4)
     @Volatile
     private var handle: Long = 0L
     private var handlePath: String? = null
+    private var idleUnloadJob: Job? = null
 
     private val _cached = MutableStateFlow(cache.load())
     val cached: StateFlow<Recommendation?> = _cached.asStateFlow()
@@ -89,6 +100,8 @@ class RecommendationEngine(
     val modelReady: Boolean get() = LocalLlm.isAvailable && models.isReady
 
     fun unloadModel() {
+        idleUnloadJob?.cancel()
+        idleUnloadJob = null
         if (handle != 0L) {
             LocalLlm.destroy(handle)
             handle = 0L
@@ -111,50 +124,142 @@ class RecommendationEngine(
         _cached.value = null
     }
 
-    suspend fun generate(onProgress: (RecommendProgress) -> Unit): Result<Recommendation> {
+    /**
+     * 用户点击「不感兴趣」：
+     * 1. 立即写入本机负反馈权重并 30 天内屏蔽该曲目；
+     * 2. 立即从当前展示列表里平滑移除，无需重新等待加载。
+     */
+    fun dislike(song: Song, tags: List<String> = emptyList()) {
+        val current = _cached.value
+        val activeTags = tags.ifEmpty { current?.tags.orEmpty() }
+        feedback?.recordDislike(song, activeTags)
+        if (current != null) {
+            val targetId = RecommendPrompts.songIdentity(song)
+            val remaining = current.songs.filterNot {
+                it.song.key == song.key || RecommendPrompts.songIdentity(it.song) == targetId
+            }
+            if (remaining.size != current.songs.size) {
+                val updated = current.copy(songs = remaining)
+                cache.save(updated)
+                _cached.value = updated
+            }
+        }
+    }
+
+    /** 用户点赞收藏时同步给本机口味权重。 */
+    fun recordLike(song: Song, tags: List<String> = emptyList()) {
+        val activeTags = tags.ifEmpty { _cached.value?.tags.orEmpty() }
+        feedback?.recordLike(song, activeTags)
+    }
+
+    /** 播放器曲目结束 / 切歌时自动喂入完成度信号。 */
+    fun recordPlaybackOutcome(song: Song, completion: Double) {
+        feedback?.recordPlaybackOutcome(song, completion)
+    }
+
+    fun resetFeedback() {
+        feedback?.clear()
+    }
+
+    suspend fun generate(
+        preferredTag: String? = null,
+        onProgress: (RecommendProgress) -> Unit,
+    ): Result<Recommendation> {
+        idleUnloadJob?.cancel()
         return try {
             val result = mutex.withLock {
                 withContext(Dispatchers.IO) {
                     val emit: suspend (RecommendProgress) -> Unit = { progress ->
                         withContext(uiDispatcher) { onProgress(progress) }
                     }
-                    generateInternal(emit)
+                    generateInternal(preferredTag?.trim()?.takeIf { it.isNotEmpty() }, emit)
                 }
             }
             cache.save(result)
             _cached.value = result
+            feedback?.recordRecommended(result.songs.map { it.song })
+            scheduleIdleUnload()
             Result.success(result)
         } catch (e: CancellationException) {
+            scheduleIdleUnload()
             throw e
         } catch (e: Exception) {
+            scheduleIdleUnload()
             Result.failure(e)
         }
     }
 
-    private suspend fun generateInternal(emit: suspend (RecommendProgress) -> Unit): Recommendation {
-        emit(RecommendProgress(RecommendStage.Reading, "正在读取你的本机听歌画像…", 0))
-        val profile = TasteProfileBuilder.build(history.snapshot, library.snapshot, Calendar.getInstance())
+    /** 兼容旧的单参调用签名。 */
+    suspend fun generate(onProgress: (RecommendProgress) -> Unit): Result<Recommendation> =
+        generate(preferredTag = null, onProgress = onProgress)
+
+    private fun scheduleIdleUnload() {
+        val scope = ioScope ?: return
+        if (handle == 0L) return
+        idleUnloadJob?.cancel()
+        idleUnloadJob = scope.launch(Dispatchers.IO) {
+            delay(IDLE_UNLOAD_MS)
+            if (mutex.tryLock()) {
+                try {
+                    unloadModel()
+                } finally {
+                    mutex.unlock()
+                }
+            }
+        }
+    }
+
+    private suspend fun generateInternal(
+        preferredTag: String?,
+        emit: suspend (RecommendProgress) -> Unit,
+    ): Recommendation {
+        emit(RecommendProgress(RecommendStage.Reading, "正在分析你的听歌口味与时段偏好…", 0))
+        val profile = TasteProfileBuilder.build(
+            history = history.snapshot,
+            library = library.snapshot,
+            calendar = Calendar.getInstance(),
+            nowPlaying = nowPlayingProvider(),
+        )
         val startedAt = System.currentTimeMillis()
+        val learnedTagWeights = feedback?.tagWeightsSnapshot().orEmpty()
 
-        emit(RecommendProgress(RecommendStage.WakingModel, "正在唤醒本机小模型…", 1))
-        val engine = ensureEngine()
+        // 并行：一边按需唤醒本机小模型，一边提前通过协同过滤 & 常听歌手召回高相关性种子候选
+        val engine: Long
+        val seedCandidates: LinkedHashMap<String, Candidate>
+        coroutineScope {
+            val preloadDef = async { prefetchPersonalCandidates(profile) }
+            val modelDef = async {
+                if (modelReady) {
+                    emit(RecommendProgress(RecommendStage.WakingModel, "正在唤醒本机小模型…", 1))
+                    ensureEngine()
+                } else {
+                    0L
+                }
+            }
+            engine = modelDef.await()
+            seedCandidates = preloadDef.await()
+        }
 
-        // ── 1. 模型标签分类 × 本地风格先验 × 时段（失败自动降级） ──
+        // ── 1. 标签理解（小模型语义 × 本地先验 × 在线反馈 × 个人时段） ──
         val hintTags = TasteHints.hintTags(profile)
         var usedModel = false
         val rankedTags: List<Pair<String, Float>>
-        if (engine != 0L) {
-            emit(RecommendProgress(RecommendStage.Understanding, "小模型正在判断你此刻的心境…", 2))
+        if (preferredTag != null && preferredTag in RecommendPrompts.TAGS) {
+            val base = RecommendPrompts.combineTagScores(profile, null, learnedTagWeights)
+                .filterNot { it.first == preferredTag }
+            rankedTags = (listOf(preferredTag to 1.0f) + base.take(3))
+        } else if (engine != 0L) {
+            emit(RecommendProgress(RecommendStage.Understanding, "小模型正在感知你此刻的心境…", 2))
             val prompt = RecommendPrompts.tagPrompt(profile, hintTags)
             val raw = LocalLlm.classify(engine, prompt, RecommendPrompts.TAGS)
             if (raw.size == RecommendPrompts.TAGS.size) {
-                rankedTags = RecommendPrompts.combineTagScores(profile, raw)
+                rankedTags = RecommendPrompts.combineTagScores(profile, raw, learnedTagWeights)
                 usedModel = true
             } else {
-                rankedTags = RecommendPrompts.combineTagScores(profile, null)
+                rankedTags = RecommendPrompts.combineTagScores(profile, null, learnedTagWeights)
             }
         } else {
-            rankedTags = RecommendPrompts.combineTagScores(profile, null)
+            rankedTags = RecommendPrompts.combineTagScores(profile, null, learnedTagWeights)
         }
         val safeRanked = rankedTags.ifEmpty {
             RecommendPrompts.fallbackTags(profile).map { it to 0.2f }
@@ -163,16 +268,15 @@ class RecommendationEngine(
         val maxTagScore = safeRanked.maxOf { it.second }.coerceAtLeast(1e-4f)
         val tagWeights = safeRanked.associate { it.first to it.second / maxTagScore }
 
-        // ── 2. 真实曲库找候选 ──
-        emit(RecommendProgress(RecommendStage.Exploring, "正在「${tags.take(2).joinToString(" · ")}」的歌单与常听歌手的专辑里找歌…", 3))
-        val pool = collectCandidates(profile, tags, tagWeights)
+        // ── 2. 氛围歌单召回并合并个性化候选池 ──
+        emit(RecommendProgress(RecommendStage.Exploring, "正在「${tags.take(2).joinToString(" · ")}」氛围里挑歌…", 3))
+        val pool = collectTagPlaylistCandidates(seedCandidates, profile, tags, tagWeights, learnedTagWeights)
 
-        emit(RecommendProgress(RecommendStage.Picking, "正在整理候选并去重…", 4))
-        var sorted = buildSortedPool(pool, profile, tags, tagWeights)
+        emit(RecommendProgress(RecommendStage.Picking, "正在去重、过滤并匹配你的口味…", 4))
+        var sorted = buildSortedPool(pool, profile, tags, learnedTagWeights)
         if (sorted.count { !it.heard } < 5) {
-            // 候选不够时用热歌补位
-            fillWithHotSongs(pool, profile)
-            sorted = buildSortedPool(pool, profile, tags, tagWeights)
+            fillWithHotSongs(pool)
+            sorted = buildSortedPool(pool, profile, tags, learnedTagWeights)
         }
         if (sorted.isEmpty()) {
             throw RecommendException("没有找到合适的候选歌曲，请检查网络后重试")
@@ -181,7 +285,7 @@ class RecommendationEngine(
         val shortlist = pickDiverse(sorted, limit = 12, perArtist = 2)
         var usedRerank = false
         val finalOrder: List<Candidate> = if (engine != 0L && shortlist.size >= 3) {
-            emit(RecommendProgress(RecommendStage.Picking, "小模型正在从 ${shortlist.size} 首候选中替你挑选…", 5))
+            emit(RecommendProgress(RecommendStage.Picking, "小模型正在从 ${shortlist.size} 首候选中精选…", 5))
             val labels = shortlist.map { candidate ->
                 "《${candidate.song.name.trim()}》- ${candidate.primaryArtist}"
             }
@@ -191,7 +295,7 @@ class RecommendationEngine(
                 val detZ = RecommendPrompts.zScores(shortlist.map { it.score })
                 usedRerank = true
                 val blended = shortlist.indices
-                    .sortedByDescending { i -> 0.76 * detZ[i] + 0.24 * llmZ[i] }
+                    .sortedByDescending { i -> 0.74 * detZ[i] + 0.26 * llmZ[i] }
                     .map { shortlist[it] }
                 pickDiverse(blended, limit = 8, perArtist = 2)
             } else {
@@ -201,7 +305,7 @@ class RecommendationEngine(
             pickDiverse(shortlist, limit = 8, perArtist = 2)
         }
 
-        emit(RecommendProgress(RecommendStage.Assembling, "正在写下推荐理由…", 6))
+        emit(RecommendProgress(RecommendStage.Assembling, "正在生成推荐理由…", 6))
         val recommended = finalOrder.map { candidate ->
             RecommendedSong(
                 song = candidate.song,
@@ -211,20 +315,21 @@ class RecommendationEngine(
         }
         if (recommended.isEmpty()) throw RecommendException("这次没有挑出合适的歌，再试一次吧")
 
+        val usedLlm = usedModel || usedRerank
         return Recommendation(
             mood = RecommendPrompts.moodLabel(tags, profile.timeSlot),
-            summary = RecommendPrompts.summary(profile, tags, usedModel || usedRerank),
+            summary = RecommendPrompts.summary(profile, tags, usedLlm),
             tags = tags,
             songs = recommended,
             createdAt = startedAt,
-            model = if (usedModel || usedRerank) ModelManager.MODEL_DISPLAY_NAME else "本地轻量策略",
-            fromModel = usedModel || usedRerank,
+            model = if (usedLlm) ModelManager.MODEL_DISPLAY_NAME else "智能口味引擎",
+            fromModel = usedLlm,
             timeLabel = profile.timeLabel,
             coldStart = profile.coldStart,
         )
     }
 
-    // ── 模型加载 ──
+    // ── 模型加载（低内存配置：nCtx = 512） ──
 
     private fun ensureEngine(): Long {
         if (!LocalLlm.isAvailable) return 0L
@@ -234,7 +339,8 @@ class RecommendationEngine(
         if (handle != 0L && handlePath == file.absolutePath) return handle
         unloadModel()
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
-        val created = LocalLlm.create(file.absolutePath, 1024, threads)
+        // 标签分类与候选复排 prompt 均 < 300 tokens，512 上下文即可减半 KV Cache 内存
+        val created = LocalLlm.create(file.absolutePath, 512, threads)
         if (created != 0L) {
             handle = created
             handlePath = file.absolutePath
@@ -242,15 +348,9 @@ class RecommendationEngine(
         return created
     }
 
-    // ── 候选池 ──
+    // ── 候选池（协同过滤 + 常听歌手金曲/专辑 + 氛围歌单） ──
 
-    private suspend fun collectCandidates(
-        profile: TasteProfile,
-        tags: List<String>,
-        tagWeights: Map<String, Float>,
-    ): LinkedHashMap<String, Candidate> {
-        val candidates = LinkedHashMap<String, Candidate>()
-
+    private fun buildHistoryLookups(): Triple<HashSet<String>, HashSet<String>, HashMap<String, Int>> {
         val heardIdentities = HashSet<String>()
         val heardIds = HashSet<String>()
         history.snapshot.entries.forEach {
@@ -271,64 +371,113 @@ class RecommendationEngine(
                 skippedArtists[name] = (skippedArtists[name] ?: 0) + 1
             }
         }
+        return Triple(heardIdentities, heardIds, skippedArtists)
+    }
 
-        fun add(song: Song?, origin: String, rawScore: Double, configure: (Candidate) -> Unit = {}) {
-            synchronized(candidates) {
-                if (song == null || !RecommendPrompts.isValidCandidate(song)) return
-                val primary = TasteProfileBuilder.primaryArtist(song.artist)
-                val identity = RecommendPrompts.songIdentity(song)
-                val heard = identity in heardIdentities || (song.id.isNotBlank() && song.id in heardIds)
-                val skipPenalty = (skippedArtists[primary] ?: 0) * 0.9
-                val adjusted = rawScore - skipPenalty - if (heard) 8.0 else 0.0
+    private fun offerCandidate(
+        candidates: LinkedHashMap<String, Candidate>,
+        heardIdentities: Set<String>,
+        heardIds: Set<String>,
+        skippedArtists: Map<String, Int>,
+        song: Song?,
+        origin: String,
+        rawScore: Double,
+        configure: (Candidate) -> Unit = {},
+    ) {
+        synchronized(candidates) {
+            if (song == null || !RecommendPrompts.isValidCandidate(song)) return
+            val identity = RecommendPrompts.songIdentity(song)
+            // 用户明确点过「不感兴趣」的曲目直接剔除
+            if (feedback?.isDisliked(identity) == true) return
+            val primary = TasteProfileBuilder.primaryArtist(song.artist)
+            val heard = identity in heardIdentities || (song.id.isNotBlank() && song.id in heardIds)
+            val skipPenalty = (skippedArtists[primary] ?: 0) * 0.9
+            val artistFb = feedback?.artistDelta(primary) ?: 0.0
+            val recentCooldown = if (feedback?.isRecentlyRecommended(identity) == true) 3.4 else 0.0
+            // 轻量探索扰动（±0.18）保证每次「换一批」同分候选能自然轮换
+            val exploration = Random.nextDouble(-0.18, 0.18)
+            val adjusted = rawScore + artistFb * 0.85 - skipPenalty - recentCooldown + exploration - if (heard) 8.0 else 0.0
 
-                val existing = candidates[identity]
-                if (existing == null) {
-                    val candidate = Candidate(
-                        song = song,
-                        identity = identity,
-                        primaryArtist = primary,
-                        score = adjusted,
-                        heard = heard,
-                    )
-                    candidate.origins += origin
-                    candidate.albumName = song.album
-                    configure(candidate)
-                    candidates[identity] = candidate
-                } else {
-                    // 多来源命中同一首歌：保留信息更全的封面，并给一点加成
-                    existing.score = maxOf(existing.score, adjusted) + 0.35
-                    existing.origins += origin
-                    if (existing.song.coverUrl == null && song.coverUrl != null) {
-                        // 同身份不同 id：不替换，避免破坏已算好的来源信息
-                    }
-                    configure(existing)
-                }
+            val existing = candidates[identity]
+            if (existing == null) {
+                val candidate = Candidate(
+                    song = song,
+                    identity = identity,
+                    primaryArtist = primary,
+                    score = adjusted,
+                    heard = heard,
+                )
+                candidate.origins += origin
+                candidate.albumName = song.album
+                configure(candidate)
+                candidates[identity] = candidate
+            } else {
+                // 多路命中同一首歌（比如既是相似歌曲又在氛围歌单里）：强交叉验证加分
+                existing.score = maxOf(existing.score, adjusted) + 0.55
+                existing.origins += origin
+                configure(existing)
             }
         }
+    }
 
+    /** 路径 A（协同过滤相似曲）+ 路径 B（常听歌手热门曲 + 专辑深挖）：可与小模型加载并行跑。 */
+    private suspend fun prefetchPersonalCandidates(profile: TasteProfile): LinkedHashMap<String, Candidate> {
+        val candidates = LinkedHashMap<String, Candidate>()
+        val (heardIdentities, heardIds, skippedArtists) = buildHistoryLookups()
         val favorites = profile.topArtists.take(3)
         val maxWeight = favorites.maxOfOrNull { it.weight } ?: 1.0
 
         coroutineScope {
             val jobs = ArrayList<kotlinx.coroutines.Deferred<Unit>>()
 
-            // A. 常听歌手的专辑里找「还没听过」的歌
+            // A. 协同过滤相似歌曲：根据正在听 / 最近高完播 / 喜欢的种子歌找真正同频的新歌
+            profile.seedSongs.take(3).forEachIndexed { seedIdx, seed ->
+                jobs += async {
+                    val similar = net { source.similarSongs(seed.id, 10) }
+                    similar.forEachIndexed { idx, song ->
+                        val score = 5.65 - seedIdx * 0.25 - idx * 0.12
+                        offerCandidate(candidates, heardIdentities, heardIds, skippedArtists, song, "simi:${seed.id}", score) { c ->
+                            if (c.similarToName == null) c.similarToName = seed.name
+                            if (c.albumName.isBlank()) c.albumName = song.album
+                        }
+                    }
+                }
+            }
+
+            // B. 常听歌手热门曲（单请求快召回）+ 精选专辑深挖
             favorites.forEach { taste ->
                 jobs += async {
                     val artistInfo = net { source.searchArtist(taste.name) } ?: return@async
-                    val albums = net { source.artistAlbums(artistInfo.id) }
-                        .filter { it.size >= 6 && it.id.isNotBlank() }
-                        .take(2)
                     val affinity = ((taste.weight / maxWeight).coerceIn(0.0, 1.0)).toFloat()
                     val completion = taste.completionRate
+                    val hourMatchBonus = if (profile.hourArtists.any { it.equals(taste.name, ignoreCase = true) }) 0.45 else 0.0
+
+                    // 优先拉歌手热门 50 首（1 次请求，速度快且质量高）
+                    val topSongs = net { source.artistTopSongs(artistInfo.id) }
+                    topSongs.take(24).forEachIndexed { idx, song ->
+                        val primary = TasteProfileBuilder.primaryArtist(song.artist)
+                        if (!primary.contains(taste.name, true) && !taste.name.contains(primary, true)) return@forEachIndexed
+                        val score = 3.25 + 1.35 * affinity + 0.55 * completion + hourMatchBonus - idx * 0.025
+                        offerCandidate(candidates, heardIdentities, heardIds, skippedArtists, song, "artist-top:${taste.name}", score) { c ->
+                            c.fromFavorite = true
+                            c.favoriteArtist = taste.name
+                            if (c.albumName.isBlank()) c.albumName = song.album
+                        }
+                    }
+
+                    // 补充 1 张专辑挖掘非热单宝藏（若热门接口为空则兜底拉 2 张专辑）
+                    val albumLimit = if (topSongs.isEmpty()) 2 else 1
+                    val albums = net { source.artistAlbums(artistInfo.id) }
+                        .filter { it.size >= 6 && it.id.isNotBlank() }
+                        .take(albumLimit)
                     albums.forEachIndexed { albumIndex, album ->
                         val songs = net { source.albumSongs(album.id) }
                         songs.take(14).forEachIndexed { trackIndex, song ->
                             val primary = TasteProfileBuilder.primaryArtist(song.artist)
-                            if (!primary.contains(taste.name) && !taste.name.contains(primary)) return@forEachIndexed
-                            val score = 3.0 + 1.4 * affinity + 0.5 * completion +
-                                (0.35 - albumIndex * 0.12) - trackIndex * 0.015
-                            add(song, "artist:${taste.name}", score) { c ->
+                            if (!primary.contains(taste.name, true) && !taste.name.contains(primary, true)) return@forEachIndexed
+                            val score = 3.0 + 1.3 * affinity + 0.5 * completion + hourMatchBonus +
+                                (0.30 - albumIndex * 0.12) - trackIndex * 0.015
+                            offerCandidate(candidates, heardIdentities, heardIds, skippedArtists, song, "artist:${taste.name}", score) { c ->
                                 c.fromFavorite = true
                                 c.favoriteArtist = taste.name
                                 if (c.albumName.isBlank()) c.albumName = album.name
@@ -338,10 +487,26 @@ class RecommendationEngine(
                 }
             }
 
-            // B. 模型标签 → 官方高赞分类歌单 → 曲目
+            jobs.awaitAll()
+        }
+        return candidates
+    }
+
+    /** 路径 C：按理解出的氛围标签拉取高赞分类歌单并融合到候选池。 */
+    private suspend fun collectTagPlaylistCandidates(
+        candidates: LinkedHashMap<String, Candidate>,
+        profile: TasteProfile,
+        tags: List<String>,
+        tagWeights: Map<String, Float>,
+        learnedTagWeights: Map<String, Double>,
+    ): LinkedHashMap<String, Candidate> {
+        val (heardIdentities, heardIds, skippedArtists) = buildHistoryLookups()
+        val favorites = profile.topArtists.take(3)
+
+        val fetchedDetails = coroutineScope {
             val tagPlaylists = ArrayList<Triple<PlaylistSummary, String, Float>>()
             val playlistLists = tags.take(3).map { tag ->
-                async { tag to net { source.categoryPlaylists(tag, 4) } }
+                async { tag to net { source.categoryPlaylists(tag, 5) } }
             }.awaitAll()
             playlistLists.forEach { (tag, list) ->
                 val chosen = list
@@ -350,46 +515,47 @@ class RecommendationEngine(
                     .take(if (tag == tags.firstOrNull()) 2 else 1)
                 chosen.forEach { tagPlaylists += Triple(it, tag, tagWeights[tag] ?: 0.15f) }
             }
-            tagPlaylists.forEach { (summary, tag, weight) ->
-                jobs += async {
-                    val detail = net { source.playlistDetail(summary.id).getOrNull() } ?: return@async
-                    val tracks = detail.tracks.take(30)
-                    if (tracks.isEmpty()) return@async
-                    val detailTags = detail.tags.ifEmpty { listOf(tag) }
-                    val matched = RecommendPrompts.matchedTags(tags, detailTags)
-                    val matchedCount = matched.size.coerceAtLeast(if (detailTags.any { it == tag }) 1 else 0)
-                    val playlistArtists = tracks.map { TasteProfileBuilder.primaryArtist(it.artist) }.toSet()
-                    val favoriteIntersection = favorites.any { taste -> playlistArtists.any { it.equals(taste.name, true) } }
-                    tracks.forEachIndexed { index, song ->
-                        val primary = TasteProfileBuilder.primaryArtist(song.artist)
-                        val favoriteTaste = favorites.firstOrNull { it.name.equals(primary, true) }
-                        val base = RecommendPrompts.playlistTrackScore(
-                            detail = detail,
-                            trackIndex = index,
-                            subscribedCount = summary.playCount,
-                            matchedTagCount = matchedCount,
-                        )
-                        var score = base + weight * 1.8
-                        if (favoriteTaste != null) score += 1.6
-                        if (favoriteIntersection && favoriteTaste == null) score += 0.35
-                        add(song, "playlist:$tag", score) { c ->
-                            if (c.playlistTag == null) {
-                                c.playlistTag = tag
-                                c.playlistName = detail.name.ifBlank { summary.name }
-                            }
-                            if (favoriteTaste != null) {
-                                c.fromFavorite = true
-                                c.favoriteArtist = favoriteTaste.name
-                            }
-                            if (c.albumName.isBlank()) c.albumName = song.album
-                        }
-                    }
-                }
-            }
-
-            jobs.awaitAll()
+            tagPlaylists.map { entry ->
+                async { entry to net { source.playlistDetail(entry.first.id).getOrNull() } }
+            }.awaitAll()
         }
 
+        fetchedDetails.forEach { (entry, detail) ->
+            if (detail == null) return@forEach
+            val (summary, tag, weight) = entry
+            val tracks = detail.tracks.take(30)
+            if (tracks.isEmpty()) return@forEach
+            val detailTags = detail.tags.ifEmpty { listOf(tag) }
+            val matched = RecommendPrompts.matchedTags(tags, detailTags)
+            val matchedCount = matched.size.coerceAtLeast(if (detailTags.any { it == tag }) 1 else 0)
+            val playlistArtists = tracks.map { TasteProfileBuilder.primaryArtist(it.artist) }.toSet()
+            val favoriteIntersection = favorites.any { taste -> playlistArtists.any { it.equals(taste.name, true) } }
+            val tagFb = (learnedTagWeights[tag] ?: 0.0) * 0.4
+            tracks.forEachIndexed { index, song ->
+                val primary = TasteProfileBuilder.primaryArtist(song.artist)
+                val favoriteTaste = favorites.firstOrNull { it.name.equals(primary, true) }
+                val base = RecommendPrompts.playlistTrackScore(
+                    detail = detail,
+                    trackIndex = index,
+                    subscribedCount = summary.playCount,
+                    matchedTagCount = matchedCount,
+                )
+                var score = base + weight * 1.8 + tagFb
+                if (favoriteTaste != null) score += 1.6
+                if (favoriteIntersection && favoriteTaste == null) score += 0.35
+                offerCandidate(candidates, heardIdentities, heardIds, skippedArtists, song, "playlist:$tag", score) { c ->
+                    if (c.playlistTag == null) {
+                        c.playlistTag = tag
+                        c.playlistName = detail.name.ifBlank { summary.name }
+                    }
+                    if (favoriteTaste != null) {
+                        c.fromFavorite = true
+                        c.favoriteArtist = favoriteTaste.name
+                    }
+                    if (c.albumName.isBlank()) c.albumName = song.album
+                }
+            }
+        }
         return candidates
     }
 
@@ -397,24 +563,24 @@ class RecommendationEngine(
         pool: Map<String, Candidate>,
         profile: TasteProfile,
         tags: List<String>,
-        tagWeights: Map<String, Float>,
+        learnedTagWeights: Map<String, Double>,
     ): List<Candidate> {
         val timeSlotTag = RecommendPrompts.TAGS.firstOrNull { it == profile.timeSlot }
         return pool.values.sortedByDescending { c ->
             var score = c.score
-            // 模型排第一的标签对应的歌单再抬一点，让主氛围更明确
             if (tags.isNotEmpty() && c.playlistTag == tags.first()) score += 0.25
-            // 时段词（如「夜晚」「清晨」）恰好也是模型选中的标签时，给对应歌单一点点共振
             if (timeSlotTag != null && c.playlistTag == timeSlotTag && timeSlotTag in tags) score += 0.15
+            c.playlistTag?.let { score += (learnedTagWeights[it] ?: 0.0) * 0.25 }
             score
         }
     }
 
-    private suspend fun fillWithHotSongs(pool: MutableMap<String, Candidate>, profile: TasteProfile) {
+    private suspend fun fillWithHotSongs(pool: MutableMap<String, Candidate>) {
         val hot = net { source.hotSongs(24) }
         hot.forEachIndexed { index, song ->
             if (!RecommendPrompts.isValidCandidate(song)) return@forEachIndexed
             val identity = RecommendPrompts.songIdentity(song)
+            if (feedback?.isDisliked(identity) == true) return@forEachIndexed
             if (identity in pool) return@forEachIndexed
             val primary = TasteProfileBuilder.primaryArtist(song.artist)
             val candidate = Candidate(
@@ -430,13 +596,6 @@ class RecommendationEngine(
         }
     }
 
-    /**
-     * 按优先级挑歌，同时保证：
-     * - 同一歌手最多 [perArtist] 首
-     * - 同一来源组（某位常听歌手 / 某个标签歌单 / 热门）最多 3 首
-     * - 同一专辑最多 2 首
-     * 不够数时第二轮只放宽来源组限制，仍守住同一歌手上限。
-     */
     private fun pickDiverse(
         sorted: List<Candidate>,
         limit: Int,
@@ -482,9 +641,11 @@ class RecommendationEngine(
     }
 
     private fun reasonFor(c: Candidate, tags: List<String>): String {
+        val similar = c.similarToName?.takeIf { it.isNotBlank() }
         val favorite = c.favoriteArtist
         val album = c.albumName.trim()
         return when {
+            similar != null -> "和《$similar》同频，喜欢它的人也常听这首"
             c.fromFavorite && favorite != null && c.playlistTag == null -> {
                 if (album.isNotEmpty() && album != "未知专辑") "你常听${favorite}，这首藏在《$album》里"
                 else "你常听${favorite}，这首正合你的口味"
@@ -506,6 +667,7 @@ class RecommendationEngine(
     }
 
     private fun originLabel(c: Candidate): String = when {
+        c.similarToName != null -> "相似同频"
         c.fromFavorite && c.playlistTag == null -> "常听歌手"
         c.fromFavorite && c.playlistTag != null -> "常听歌手 · ${c.playlistTag}"
         c.playlistTag != null -> "${c.playlistTag}歌单"
@@ -513,4 +675,8 @@ class RecommendationEngine(
     }
 
     private suspend fun <T> net(block: suspend () -> T): T = netSemaphore.withPermit { block() }
+
+    private companion object {
+        const val IDLE_UNLOAD_MS = 45_000L
+    }
 }

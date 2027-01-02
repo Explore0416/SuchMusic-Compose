@@ -4,9 +4,14 @@ import com.suchmusic.compose.model.PlayMode
 import com.suchmusic.compose.model.Song
 import com.suchmusic.compose.model.Source
 import com.suchmusic.compose.model.UserPlaylist
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -29,14 +34,23 @@ data class LibrarySnapshot(
 /**
  * 本地音乐库：我喜欢 / 最近播放 / 自建歌单 / 搜索历史 / 上次播放现场。
  *
- * 全部状态在一个 StateFlow 里，任何修改同步写回 JSON（数据量很小，整体覆盖写最简单）。
+ * 性能优化：
+ * - `savedQueue` 拆到独立 key（`queue.v1`），每 5 秒同步进度时不再重编全部收藏与歌单
+ * - 注入 [ioScope] 时合并防抖并在 IO 线程异步落盘，主线程零 JSON 序列化卡顿；单测不传时保持同步落盘
  */
-class LibraryStore(private val store: KeyValueStore) {
+class LibraryStore(
+    private val store: KeyValueStore,
+    private val ioScope: CoroutineScope? = null,
+) {
 
     private val _state = MutableStateFlow(load())
     val state: StateFlow<LibrarySnapshot> = _state.asStateFlow()
 
     val snapshot: LibrarySnapshot get() = _state.value
+
+    private val persistLock = Any()
+    private var libraryWriteJob: Job? = null
+    private var queueWriteJob: Job? = null
 
     fun isLiked(songKey: String): Boolean = _state.value.liked.any { it.key == songKey }
 
@@ -45,29 +59,29 @@ class LibraryStore(private val store: KeyValueStore) {
         val liked = _state.value.liked
         val exists = liked.any { it.key == song.key }
         val next = if (exists) liked.filterNot { it.key == song.key } else listOf(song) + liked
-        update { it.copy(liked = next) }
+        updateLibrary { it.copy(liked = next) }
         return !exists
     }
 
     fun addRecent(song: Song) {
         val next = (listOf(song) + _state.value.recent.filterNot { it.key == song.key }).take(MAX_RECENT)
         if (next.map { it.key } == _state.value.recent.map { it.key }) return
-        update { it.copy(recent = next) }
+        updateLibrary { it.copy(recent = next) }
     }
 
-    fun clearRecent() = update { it.copy(recent = emptyList()) }
+    fun clearRecent() = updateLibrary { it.copy(recent = emptyList()) }
 
     fun addSearchHistory(keyword: String) {
         val key = keyword.trim()
         if (key.isEmpty()) return
         val next = (listOf(key) + _state.value.searchHistory.filterNot { it == key }).take(MAX_SEARCH_HISTORY)
-        update { it.copy(searchHistory = next) }
+        updateLibrary { it.copy(searchHistory = next) }
     }
 
     fun removeSearchHistory(keyword: String) =
-        update { it.copy(searchHistory = it.searchHistory.filterNot { k -> k == keyword }) }
+        updateLibrary { it.copy(searchHistory = it.searchHistory.filterNot { k -> k == keyword }) }
 
-    fun clearSearchHistory() = update { it.copy(searchHistory = emptyList()) }
+    fun clearSearchHistory() = updateLibrary { it.copy(searchHistory = emptyList()) }
 
     /** @return 新歌单 id */
     fun createPlaylist(name: String): String {
@@ -77,25 +91,25 @@ class LibraryStore(private val store: KeyValueStore) {
             name = clean,
             createdAt = System.currentTimeMillis(),
         )
-        update { it.copy(playlists = it.playlists + playlist) }
+        updateLibrary { it.copy(playlists = it.playlists + playlist) }
         return playlist.id
     }
 
     fun renamePlaylist(id: String, name: String) {
         val clean = name.trim()
         if (clean.isEmpty()) return
-        update { snapshot ->
+        updateLibrary { snapshot ->
             snapshot.copy(playlists = snapshot.playlists.map { if (it.id == id) it.copy(name = clean) else it })
         }
     }
 
     fun deletePlaylist(id: String) =
-        update { snapshot -> snapshot.copy(playlists = snapshot.playlists.filterNot { it.id == id }) }
+        updateLibrary { snapshot -> snapshot.copy(playlists = snapshot.playlists.filterNot { it.id == id }) }
 
     /** @return true 表示新增成功；false 表示歌单不存在或歌曲已在其中 */
     fun addToPlaylist(playlistId: String, song: Song): Boolean {
         var added = false
-        update { snapshot ->
+        updateLibrary { snapshot ->
             val next = snapshot.playlists.map { playlist ->
                 if (playlist.id == playlistId && playlist.songs.none { it.key == song.key }) {
                     added = true
@@ -110,7 +124,7 @@ class LibraryStore(private val store: KeyValueStore) {
     }
 
     fun removeFromPlaylist(playlistId: String, songKey: String) {
-        update { snapshot ->
+        updateLibrary { snapshot ->
             snapshot.copy(
                 playlists = snapshot.playlists.map { playlist ->
                     if (playlist.id == playlistId) {
@@ -126,22 +140,76 @@ class LibraryStore(private val store: KeyValueStore) {
     fun saveQueue(songs: List<Song>, index: Int, positionMs: Long, mode: PlayMode) {
         val saved = if (songs.isEmpty()) null else SavedQueue(songs, index, positionMs, mode)
         if (saved == _state.value.savedQueue) return
-        update { it.copy(savedQueue = saved) }
-    }
-
-    private fun update(transform: (LibrarySnapshot) -> LibrarySnapshot) {
-        val next = transform(_state.value)
+        val next = _state.value.copy(savedQueue = saved)
         _state.value = next
-        store.putString(KEY_LIBRARY, LibraryCodec.encode(next))
+        scheduleQueueWrite(saved)
     }
 
-    private fun load(): LibrarySnapshot =
-        store.getString(KEY_LIBRARY)?.let { LibraryCodec.decode(it) } ?: LibrarySnapshot()
+    /** 立即同步落盘（退到后台 / 进程回收时调用）。 */
+    fun flush() {
+        val snap = _state.value
+        synchronized(persistLock) {
+            libraryWriteJob?.cancel()
+            queueWriteJob?.cancel()
+        }
+        store.putString(KEY_LIBRARY, LibraryCodec.encodeLibraryOnly(snap))
+        writeQueueNow(snap.savedQueue)
+    }
+
+    private fun updateLibrary(transform: (LibrarySnapshot) -> LibrarySnapshot) {
+        val next = transform(_state.value)
+        if (next == _state.value) return
+        _state.value = next
+        val scope = ioScope
+        if (scope == null) {
+            store.putString(KEY_LIBRARY, LibraryCodec.encodeLibraryOnly(next))
+        } else {
+            synchronized(persistLock) {
+                libraryWriteJob?.cancel()
+                libraryWriteJob = scope.launch(Dispatchers.IO) {
+                    delay(WRITE_DEBOUNCE_MS)
+                    store.putString(KEY_LIBRARY, LibraryCodec.encodeLibraryOnly(_state.value))
+                }
+            }
+        }
+    }
+
+    private fun scheduleQueueWrite(saved: SavedQueue?) {
+        val scope = ioScope
+        if (scope == null) {
+            writeQueueNow(saved)
+        } else {
+            synchronized(persistLock) {
+                queueWriteJob?.cancel()
+                queueWriteJob = scope.launch(Dispatchers.IO) {
+                    delay(QUEUE_DEBOUNCE_MS)
+                    writeQueueNow(_state.value.savedQueue)
+                }
+            }
+        }
+    }
+
+    private fun writeQueueNow(saved: SavedQueue?) {
+        if (saved == null) {
+            store.remove(KEY_QUEUE)
+        } else {
+            store.putString(KEY_QUEUE, LibraryCodec.encodeQueue(saved))
+        }
+    }
+
+    private fun load(): LibrarySnapshot {
+        val base = store.getString(KEY_LIBRARY)?.let { LibraryCodec.decode(it) } ?: LibrarySnapshot()
+        val splitQueue = store.getString(KEY_QUEUE)?.let { LibraryCodec.decodeQueue(it) }
+        return if (splitQueue != null) base.copy(savedQueue = splitQueue) else base
+    }
 
     private companion object {
         const val KEY_LIBRARY = "library.v1"
+        const val KEY_QUEUE = "queue.v1"
         const val MAX_RECENT = 100
         const val MAX_SEARCH_HISTORY = 12
+        const val WRITE_DEBOUNCE_MS = 180L
+        const val QUEUE_DEBOUNCE_MS = 350L
     }
 }
 
@@ -149,11 +217,27 @@ class LibraryStore(private val store: KeyValueStore) {
 object LibraryCodec {
 
     fun encode(snapshot: LibrarySnapshot): String {
-        val root = JSONObject()
-        root.put("liked", songsToJson(snapshot.liked))
-        root.put("recent", songsToJson(snapshot.recent))
-        root.put("searchHistory", JSONArray(snapshot.searchHistory))
-        root.put("playlists", JSONArray().apply {
+        val root = buildLibraryJson(snapshot)
+        snapshot.savedQueue?.let { queue ->
+            root.put("queue", queueToJson(queue))
+        }
+        return root.toString()
+    }
+
+    /** 仅编码收藏 / 历史 / 歌单（不含独立存储的播放队列）。 */
+    fun encodeLibraryOnly(snapshot: LibrarySnapshot): String = buildLibraryJson(snapshot).toString()
+
+    fun encodeQueue(queue: SavedQueue): String = queueToJson(queue).toString()
+
+    fun decodeQueue(json: String): SavedQueue? = runCatching {
+        parseQueueObject(JSONObject(json))
+    }.getOrNull()
+
+    private fun buildLibraryJson(snapshot: LibrarySnapshot): JSONObject = JSONObject().apply {
+        put("liked", songsToJson(snapshot.liked))
+        put("recent", songsToJson(snapshot.recent))
+        put("searchHistory", JSONArray(snapshot.searchHistory))
+        put("playlists", JSONArray().apply {
             snapshot.playlists.forEach { playlist ->
                 put(
                     JSONObject().apply {
@@ -165,18 +249,24 @@ object LibraryCodec {
                 )
             }
         })
-        snapshot.savedQueue?.let { queue ->
-            root.put(
-                "queue",
-                JSONObject().apply {
-                    put("songs", songsToJson(queue.songs))
-                    put("index", queue.index)
-                    put("positionMs", queue.positionMs)
-                    put("mode", queue.mode.name)
-                },
-            )
-        }
-        return root.toString()
+    }
+
+    private fun queueToJson(queue: SavedQueue): JSONObject = JSONObject().apply {
+        put("songs", songsToJson(queue.songs))
+        put("index", queue.index)
+        put("positionMs", queue.positionMs)
+        put("mode", queue.mode.name)
+    }
+
+    private fun parseQueueObject(obj: JSONObject): SavedQueue? {
+        val songs = songsFromJson(obj.optJSONArray("songs"))
+        if (songs.isEmpty()) return null
+        return SavedQueue(
+            songs = songs,
+            index = obj.optInt("index", 0).coerceIn(0, songs.lastIndex),
+            positionMs = obj.optLong("positionMs", 0L).coerceAtLeast(0L),
+            mode = runCatching { PlayMode.valueOf(obj.optString("mode")) }.getOrDefault(PlayMode.RepeatAll),
+        )
     }
 
     fun decode(json: String): LibrarySnapshot {
@@ -194,19 +284,7 @@ object LibraryCodec {
                 }.filter { it.id.isNotEmpty() }
             }.orEmpty()
 
-            val savedQueue = root.optJSONObject("queue")?.let { obj ->
-                val songs = songsFromJson(obj.optJSONArray("songs"))
-                if (songs.isEmpty()) {
-                    null
-                } else {
-                    SavedQueue(
-                        songs = songs,
-                        index = obj.optInt("index", 0).coerceIn(0, songs.lastIndex),
-                        positionMs = obj.optLong("positionMs", 0L).coerceAtLeast(0L),
-                        mode = runCatching { PlayMode.valueOf(obj.optString("mode")) }.getOrDefault(PlayMode.RepeatAll),
-                    )
-                }
-            }
+            val savedQueue = root.optJSONObject("queue")?.let(::parseQueueObject)
 
             LibrarySnapshot(
                 liked = songsFromJson(root.optJSONArray("liked")),

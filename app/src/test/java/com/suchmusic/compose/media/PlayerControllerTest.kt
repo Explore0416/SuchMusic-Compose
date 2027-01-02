@@ -630,4 +630,59 @@ class PlayerControllerTest {
         assertEquals(1, f.library.snapshot.savedQueue?.index)
         assertEquals(PlayMode.RepeatOne, f.controller.state.value.mode)
     }
+
+    @Test
+    fun `enqueueNext inserts immediately after current and moves existing songs`() = runTest {
+        val f = fixture()
+        f.controller.playQueue(listOf(song("1"), song("2"), song("3")), 0)
+        runCurrent()
+        f.engine.finishPrepare()
+        runCurrent()
+
+        f.controller.enqueueNext(song("4"))
+        assertEquals(listOf("ne:1", "ne:4", "ne:2", "ne:3"), f.controller.state.value.queue.map { it.key })
+        assertEquals(0, f.controller.state.value.index)
+
+        // Enqueueing an already-queued song moves it right after current
+        f.controller.enqueueNext(song("3"))
+        assertEquals(listOf("ne:1", "ne:3", "ne:4", "ne:2"), f.controller.state.value.queue.map { it.key })
+        assertEquals(0, f.controller.state.value.index)
+    }
+
+    @Test
+    fun `addToQueueEnd appends without interrupting playback and starts if empty`() = runTest {
+        val f = fixture()
+        // On empty queue, addToQueueEnd starts playback immediately
+        f.controller.addToQueueEnd(song("1"))
+        runCurrent()
+        f.engine.finishPrepare()
+        runCurrent()
+        assertEquals("ne:1", f.controller.state.value.current?.key)
+        assertTrue(f.controller.state.value.isPlaying)
+
+        // On active queue, appends to end without resetting current
+        f.controller.addToQueueEnd(song("2"))
+        f.controller.addToQueueEnd(song("2")) // deduped
+        assertEquals(listOf("ne:1", "ne:2"), f.controller.state.value.queue.map { it.key })
+        assertEquals(0, f.controller.state.value.index)
+    }
+
+    @Test
+    fun `onTrackFinished reports completion ratio on track completion`() = runTest {
+        val f = fixture()
+        val outcomes = mutableListOf<Pair<String, Double>>()
+        f.controller.onTrackFinished = { s, ratio -> outcomes += s.key to ratio }
+
+        f.controller.playQueue(listOf(song("1"), song("2")), 0)
+        runCurrent()
+        f.engine.finishPrepare(180_000L)
+        runCurrent()
+        f.engine.movePosition(180_000L)
+        f.engine.finish()
+        runCurrent()
+
+        assertEquals(1, outcomes.size)
+        assertEquals("ne:1", outcomes[0].first)
+        assertTrue(outcomes[0].second >= 0.99)
+    }
 }

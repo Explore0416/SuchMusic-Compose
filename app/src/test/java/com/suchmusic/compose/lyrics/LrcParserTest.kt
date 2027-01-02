@@ -144,4 +144,17 @@ class LrcParserTest {
     fun `indexAt on empty lyrics returns minus one`() {
         assertEquals(-1, com.suchmusic.compose.model.Lyrics.Empty.indexAt(1000L))
     }
+
+    @Test
+    fun `ignores netease v1 json metadata lines`() {
+        val lrc = """
+            {"t":0,"c":[{"tx":"作词: "},{"tx":"方文山"}]}
+            {"t":1000,"c":[{"tx":"作曲: "},{"tx":"周杰伦"}]}
+            [00:12.00]故事的小黄花
+        """.trimIndent()
+        val lyrics = LrcParser.parse(lrc)
+        assertEquals(1, lyrics.lines.size)
+        assertEquals("故事的小黄花", lyrics.lines.single().text)
+        assertEquals(12_000L, lyrics.lines.single().timeMs)
+    }
 }

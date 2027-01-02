@@ -39,6 +39,72 @@ object NeteaseParser {
         }.distinct()
     }
 
+    /** 热搜详细榜 `POST /api/hotsearchlist/get` → `data[].searchWord`。 */
+    fun parseHotSearchDetail(json: String): List<String> {
+        val data = requireOk(json).optJSONArray("data") ?: return emptyList()
+        return (0 until data.length()).mapNotNull { index ->
+            data.optJSONObject(index)?.optString("searchWord")?.trim()?.takeIf { it.isNotEmpty() }
+        }.distinct()
+    }
+
+    /** 移动端搜索建议 `POST /api/search/suggest/keyword` → `result.allMatch[].keyword`。 */
+    fun parseSearchSuggest(json: String): List<String> {
+        val matches = requireOk(json).optJSONObject("result")?.optJSONArray("allMatch") ?: return emptyList()
+        return (0 until matches.length()).mapNotNull { index ->
+            matches.optJSONObject(index)?.optString("keyword")?.trim()?.takeIf { it.isNotEmpty() }
+        }.distinct()
+    }
+
+    /** 网页搜索建议兜底 `POST /api/search/suggest/web` → `result.songs / artists / albums`。 */
+    fun parseSearchSuggestWeb(json: String): List<String> {
+        val result = requireOk(json).optJSONObject("result") ?: return emptyList()
+        val out = LinkedHashSet<String>()
+        result.optJSONArray("songs")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val name = obj.optString("name").trim()
+                val artist = joinNames(obj.optJSONArray("artists"))
+                if (name.isNotEmpty()) {
+                    out += if (artist.isNotEmpty()) "$name $artist" else name
+                }
+            }
+        }
+        result.optJSONArray("artists")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                arr.optJSONObject(i)?.optString("name")?.trim()?.takeIf { it.isNotEmpty() }?.let { out += it }
+            }
+        }
+        result.optJSONArray("albums")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                arr.optJSONObject(i)?.optString("name")?.trim()?.takeIf { it.isNotEmpty() }?.let { out += it }
+            }
+        }
+        return out.take(10)
+    }
+
+    /** 默认搜索推荐词 `/eapi/search/defaultkeyword/get` → `data.realkeyword`。 */
+    fun parseDefaultSearchKeyword(json: String): String? {
+        val data = requireOk(json).optJSONObject("data") ?: return null
+        return data.optString("realkeyword").trim().takeIf { it.isNotEmpty() && it != "null" }
+            ?: data.optString("showKeyword").trim().takeIf { it.isNotEmpty() && it != "null" }
+    }
+
+    /** 相似歌曲 `/eapi/v1/discovery/simiSong` → `songs[]`。 */
+    fun parseSimilarSongs(json: String): List<Song> {
+        val songs = requireOk(json).optJSONArray("songs") ?: return emptyList()
+        return (0 until songs.length()).mapNotNull { index ->
+            songs.optJSONObject(index)?.let { parseSongObject(it, fallbackCover = null) }
+        }
+    }
+
+    /** 歌手热门 50 首 `/api/artist/top/song` → `songs[]`。 */
+    fun parseArtistTopSongs(json: String): List<Song> {
+        val songs = requireOk(json).optJSONArray("songs") ?: return emptyList()
+        return (0 until songs.length()).mapNotNull { index ->
+            songs.optJSONObject(index)?.let { parseSongObject(it, fallbackCover = null) }
+        }
+    }
+
     fun parseCharts(json: String): List<PlaylistSummary> {
         val root = requireOk(json)
         val list = root.optJSONArray("list") ?: return emptyList()

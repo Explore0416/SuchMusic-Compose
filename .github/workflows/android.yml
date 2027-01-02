@@ -21,20 +21,49 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
       - name: Install Android SDK 37.1
-        run: sdkmanager "platforms;android-37.1" "build-tools;37.0.0" > /dev/null
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER=$(command -v sdkmanager || ls "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.1" "build-tools;37.0.0" > /dev/null
 
       - uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare optional Release signing
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
+            mkdir -p signing
+            printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 -d > signing/suchmusic-release.jks
+            cat <<EOF > keystore.properties
+          storeFile=signing/suchmusic-release.jks
+          storePassword=${SIGNING_STORE_PASSWORD}
+          keyAlias=${SIGNING_KEY_ALIAS}
+          keyPassword=${SIGNING_KEY_PASSWORD}
+          EOF
+          fi
 
       - name: Unit tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
-      - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+      - name: Build Release & Debug APKs
+        run: |
+          ./gradlew :app:assembleRelease :app:assembleDebug --stacktrace
+          VER=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/SuchMusic-Compose-${VER}.apk"
 
-      - name: Upload APK
+      - name: Upload Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: suchmusic-compose-release
+          path: app/build/outputs/apk/release/SuchMusic-Compose-*.apk
+
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: suchmusic-compose-debug

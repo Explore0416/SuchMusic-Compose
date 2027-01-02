@@ -51,15 +51,17 @@ object RecommendPrompts {
     }
 
     /**
-     * 标签融合：小模型输出 × 本地品味先验 × 当前时段。
+     * 标签融合：小模型输出 × 本地品味先验 × 在线反馈权重 × 当前时段。
      *
-     * 0.6B 对「歌手名 → 风格」的联想很弱，直接取它的最高概率几乎总是「治愈 / 夜晚」；
-     * 因此把模型概率做温度平滑后只占约三成权重，由本地风格先验与时段先验校准。
-     * 模型不可用（llmScores 为 null）时退化为「先验 + 时段」。
+     * 模型不可用（llmScores 为 null）时退化为「先验 + 反馈 + 时段」，依然保持高质量个性标签。
      */
-    fun combineTagScores(profile: TasteProfile, llmScores: FloatArray?): List<Pair<String, Float>> {
+    fun combineTagScores(
+        profile: TasteProfile,
+        llmScores: FloatArray?,
+        feedbackTagWeights: Map<String, Double> = emptyMap(),
+    ): List<Pair<String, Float>> {
         val hasLlm = llmScores != null && llmScores.size == TAGS.size
-        val llm = if (hasLlm) softmax(llmScores!!, temperature = 3.0f) else FloatArray(TAGS.size)
+        val llm = if (hasLlm) softmax(llmScores, temperature = 3.0f) else FloatArray(TAGS.size)
         val affinity = TasteHints.affinity(profile)
         val time = TasteHints.timePrior(profile.timeSlot)
         val affinitySum = affinity.values.sum().takeIf { it > 1e-6 } ?: 1.0
@@ -68,12 +70,13 @@ object RecommendPrompts {
             val l = llm[index].toDouble()
             val a = (affinity[tag] ?: 0.0) / affinitySum
             val t = (time[tag] ?: 0.0) / timeSum
-            val score = when {
-                profile.coldStart -> 0.25 * l + 0.75 * t
-                affinity.isNotEmpty() -> 0.35 * l + 0.45 * a + 0.20 * t
-                else -> 0.45 * l + 0.55 * t
+            val fb = ((feedbackTagWeights[tag] ?: 0.0) * 0.08).coerceIn(-0.18, 0.18)
+            val base = when {
+                profile.coldStart -> if (hasLlm) 0.25 * l + 0.75 * t else t
+                affinity.isNotEmpty() -> if (hasLlm) 0.35 * l + 0.45 * a + 0.20 * t else 0.72 * a + 0.28 * t
+                else -> if (hasLlm) 0.45 * l + 0.55 * t else t
             }
-            tag to score
+            tag to (base + fb).coerceAtLeast(0.001)
         }.sortedByDescending { it.second }
 
         val topScore = scored.first().second
@@ -146,7 +149,7 @@ object RecommendPrompts {
         val mean = scores.average()
         var variance = 0.0
         for (v in scores) {
-            val d = (v - mean).toDouble()
+            val d = v - mean
             variance += d * d
         }
         val std = kotlin.math.sqrt(variance / scores.size).toFloat().coerceAtLeast(1e-3f)

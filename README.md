@@ -78,7 +78,7 @@
 ```bash
 ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:assembleRelease      # 需要 keystore.properties，缺省回退 debug 签名
-./gradlew :app:testDebugUnitTest    # 124 项 JVM 单元测试（另有 1 项联网实测默认跳过）
+./gradlew :app:testDebugUnitTest    # 146 项 JVM 单元测试（另有 1 项联网实测默认跳过）
 ```
 
 Release 签名（`keystore.properties` 不入库）：
@@ -90,7 +90,7 @@ keyAlias=suchmusic
 keyPassword=你的口令
 ```
 
-当前版本 `1.9.0`（versionCode 188），minSdk 26 / targetSdk 37 / compileSdk 37.1。
+当前版本 `2.0.0`（versionCode 189），minSdk 26 / targetSdk 37 / compileSdk 37.1。
 
 ## 代码结构
 

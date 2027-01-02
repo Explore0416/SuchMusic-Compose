@@ -3,4 +3,6 @@
     <string name="app_name">SuchMusic</string>
     <string name="channel_name">播放控制</string>
     <string name="channel_desc">显示正在播放的歌曲与播放控制</string>
+    <string name="island_channel_name">灵动岛实时歌词</string>
+    <string name="island_channel_desc">在小米超级岛、原子岛与系统实况胶囊中同步当前歌词</string>
 </resources>

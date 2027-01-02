@@ -8,10 +8,12 @@ import com.suchmusic.compose.data.repo.MusicRepository
 import com.suchmusic.compose.data.store.LibraryStore
 import com.suchmusic.compose.model.Song
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 搜索页状态：历史/热搜空闲态 + 结果分页（20 条一页，触底自动续页，按 key 去重）。
+ * 搜索页状态：历史 / 热搜 / 250ms 防抖实时搜索联想 / 分页结果（20 条一页，触底自动续页，按 key 去重）。
  */
 class SearchState(
     private val repo: MusicRepository,
@@ -21,6 +23,10 @@ class SearchState(
     var query by mutableStateOf("")
         private set
     var searchedKeyword by mutableStateOf("")
+        private set
+    var suggestions by mutableStateOf<List<String>>(emptyList())
+        private set
+    var defaultKeyword by mutableStateOf<String?>(null)
         private set
     var results by mutableStateOf<List<Song>>(emptyList())
         private set
@@ -42,7 +48,7 @@ class SearchState(
 
     private var nextOffset = 0
     private var token = 0
-
+    private var suggestJob: Job? = null
     private var loadedSourceId: String? = null
 
     fun syncSource(sourceId: String) {
@@ -52,12 +58,19 @@ class SearchState(
         }
         loadedSourceId = sourceId
         hot = Loadable.Idle
+        suggestions = emptyList()
         loadHot()
-        if (query.isNotBlank()) submit(query)
+        loadDefaultKeyword()
+        if (searchedKeyword.isNotBlank()) {
+            submit(searchedKeyword)
+        } else if (query.isNotBlank()) {
+            scheduleSuggest(query)
+        }
     }
 
     fun loadHotIfNeeded() {
         if (hot is Loadable.Idle) loadHot()
+        if (defaultKeyword == null) loadDefaultKeyword()
     }
 
     fun loadHot() {
@@ -70,16 +83,46 @@ class SearchState(
         }
     }
 
+    private fun loadDefaultKeyword() {
+        scope.launch {
+            repo.defaultSearchKeyword().onSuccess { kw ->
+                if (!kw.isNullOrBlank()) defaultKeyword = kw
+            }
+        }
+    }
+
     fun onQueryChange(value: String) {
         query = value
-        if (value.isBlank() && searchedKeyword.isNotEmpty()) {
-            clearSearch()
+        val trimmed = value.trim()
+        if (trimmed.isEmpty()) {
+            suggestJob?.cancel()
+            suggestions = emptyList()
+            if (searchedKeyword.isNotEmpty()) clearSearch()
+            return
+        }
+        // 编辑关键词期间若与已搜索词不同，拉取实时搜索建议
+        if (trimmed != searchedKeyword) {
+            searchedKeyword = ""
+            scheduleSuggest(trimmed)
+        }
+    }
+
+    private fun scheduleSuggest(keyword: String) {
+        suggestJob?.cancel()
+        suggestJob = scope.launch {
+            delay(220L)
+            val result = repo.searchSuggest(keyword).getOrDefault(emptyList())
+            if (query.trim() == keyword && searchedKeyword.isEmpty()) {
+                suggestions = result.take(8)
+            }
         }
     }
 
     fun submit(keyword: String = query) {
-        val key = keyword.trim()
+        val key = keyword.trim().ifEmpty { defaultKeyword.orEmpty().trim() }
         if (key.isEmpty()) return
+        suggestJob?.cancel()
+        suggestions = emptyList()
         query = key
         library.addSearchHistory(key)
 
@@ -147,8 +190,10 @@ class SearchState(
 
     fun clearSearch() {
         token++
+        suggestJob?.cancel()
         query = ""
         searchedKeyword = ""
+        suggestions = emptyList()
         results = emptyList()
         total = 0
         nextOffset = 0

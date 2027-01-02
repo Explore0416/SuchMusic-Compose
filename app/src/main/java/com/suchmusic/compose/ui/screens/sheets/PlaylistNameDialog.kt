@@ -12,14 +12,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.haooz.nexioui.button.ButtonDefaults
+import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.overlaydialog.OverlayDialog
-import com.haooz.nexioui.searchbar.InputField
-import com.haooz.nexioui.textbutton.TextButton
+import com.haooz.nexioui.textfield.TextField
 import com.haooz.softglass.backdrop.GlassBackdrop
 
 /**
- * 新建 / 重命名歌单对话框：标题 + 输入框 + 取消/确认。
- * 输入框不传 backdrop（在弹层内部避免玻璃自采样），保持可读的实色输入区域。
+ * 新建 / 重命名歌单对话框（遵循 NexioUI 规范：弹窗内用 TextField + 等宽 FlatTextButton，避免玻璃叠玻璃）。
  */
 @Composable
 fun PlaylistNameDialog(
@@ -32,40 +32,43 @@ fun PlaylistNameDialog(
     onDismissRequest: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
-    var name by remember(show) { mutableStateOf(initialName) }
+    var name by remember(show, initialName) { mutableStateOf(initialName) }
 
     OverlayDialog(
         show = show,
         title = title,
         summary = summary,
         liquidGlassBackdrop = backdrop,
+        enableWindowDim = true,
         onDismissRequest = onDismissRequest,
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-            InputField(
-                query = name,
-                onQueryChange = { name = it },
-                onSearch = { if (name.isNotBlank()) onConfirm(name.trim()) },
-                expanded = false,
-                onExpandedChange = {},
+            TextField(
+                value = name,
+                onValueChange = { name = it.replace("\n", "") },
                 label = "歌单名称",
+                useLabelAsPlaceholder = true,
+                singleLine = true,
+                maxLength = 40,
+                requestFocus = show,
+                modifier = Modifier.fillMaxWidth(),
             )
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, androidx.compose.ui.Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                TextButton(
+                FlatTextButton(
                     text = "取消",
                     onClick = onDismissRequest,
-                    backdrop = backdrop,
-                    primary = false,
+                    colors = ButtonDefaults.textButtonColors(),
+                    modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                FlatTextButton(
                     text = confirmText,
-                    onClick = { onConfirm(name.trim()) },
-                    backdrop = backdrop,
-                    primary = true,
+                    onClick = { if (name.isNotBlank()) onConfirm(name.trim()) },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
                     enabled = name.isNotBlank(),
+                    modifier = Modifier.weight(1f),
                 )
             }
         }

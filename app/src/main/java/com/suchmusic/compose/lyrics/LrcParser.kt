@@ -47,6 +47,7 @@ object LrcParser {
         text.lineSequence().forEach { rawLine ->
             val line = rawLine.trim()
             if (line.isEmpty()) return@forEach
+            if (line.startsWith('{') && line.endsWith('}')) return@forEach
             if (META_TAG.matches(line)) return@forEach
             val matches = TIME_TAG.findAll(line).toList()
             if (matches.isEmpty()) return@forEach
@@ -62,7 +63,7 @@ object LrcParser {
             if (tags.isEmpty()) return@forEach
 
             val content = WORD_TAG.replace(line.substring(cursor), "").trim()
-            if (content.isEmpty()) return@forEach
+            if (content.isEmpty() || (content.startsWith('{') && content.endsWith('}'))) return@forEach
 
             for (tag in tags) {
                 val time = parseTimestamp(tag)?.let { (it - offsetMs).coerceAtLeast(0L) } ?: continue

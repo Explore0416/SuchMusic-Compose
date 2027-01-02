@@ -23,9 +23,15 @@ class UrlHttpFetcher : HttpFetcher {
         url: String,
         form: Map<String, String>,
         headers: Map<String, String>,
-    ): String = withContext(Dispatchers.IO) {
+    ): String = postFormWithCookies(url, form, headers).body
+
+    override suspend fun postFormWithCookies(
+        url: String,
+        form: Map<String, String>,
+        headers: Map<String, String>,
+    ): HttpResponse = withContext(Dispatchers.IO) {
         val body = form.entries.joinToString("&") { (k, v) -> "${encode(k)}=${encode(v)}" }.toByteArray()
-        requestText(url, "POST", body, headers)
+        requestWithCookies(url, "POST", body, headers)
     }
 
     override suspend fun resolveRedirect(url: String, headers: Map<String, String>): String? =
@@ -72,7 +78,14 @@ class UrlHttpFetcher : HttpFetcher {
         method: String,
         body: ByteArray?,
         headers: Map<String, String>,
-    ): String {
+    ): String = requestWithCookies(url, method, body, headers).body
+
+    private fun requestWithCookies(
+        url: String,
+        method: String,
+        body: ByteArray?,
+        headers: Map<String, String>,
+    ): HttpResponse {
         var connection: HttpURLConnection? = null
         try {
             connection = open(url, headers, followRedirects = true).apply {
@@ -87,7 +100,11 @@ class UrlHttpFetcher : HttpFetcher {
             val stream: InputStream? = if (code in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.use { it.readAll().toString(Charsets.UTF_8) }.orEmpty()
             if (code !in 200..299) throw HttpException(code, "请求失败（HTTP $code）")
-            return text
+            val setCookies = connection.headerFields
+                .entries
+                .filter { it.key.equals("Set-Cookie", ignoreCase = true) }
+                .flatMap { it.value.orEmpty() }
+            return HttpResponse(body = text, setCookies = setCookies)
         } finally {
             connection?.disconnect()
         }

@@ -212,6 +212,16 @@ class KugouApi(
         }.getOrDefault(emptyList())
     }
 
+    /** 酷狗热门搜索词（`mobilecdn.kugou.com/api/v3/search/hot`，失败返回空由上层兜底）。 */
+    suspend fun hotSearches(count: Int = 15): List<String> = runCatching {
+        val url = UrlKugouTransport.buildUrl(
+            "https://mobilecdn.kugou.com/api/v3/search/hot",
+            mapOf("format" to "json", "plat" to 0, "count" to count),
+        )
+        val resp = transport.execute("GET", url, mapOf("User-Agent" to KugouConfig.WEB_UA), null, null)
+        if (resp.code !in 200..299) emptyList() else KugouParser.parseHotSearches(String(resp.body, Charsets.UTF_8), count)
+    }.getOrDefault(emptyList())
+
     // ── 播放地址 ───────────────────────────────────────────
 
     /**

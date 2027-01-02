@@ -31,21 +31,23 @@ import com.haooz.nexioui.icon.extended.FavoritesFill
 import com.haooz.nexioui.icon.extended.Play
 import com.haooz.nexioui.icon.extended.Recent
 import com.haooz.nexioui.overlaydialog.OverlayDialog
-import com.haooz.nexioui.overlaydialog.overlayDialogBackdrop
+import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText
-import com.haooz.nexioui.textbutton.TextButton
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.shape.continuousBackground
 import com.suchmusic.compose.model.CollectionKind
 import com.suchmusic.compose.model.Song
 import com.suchmusic.compose.ui.components.AppIcon
 import com.suchmusic.compose.ui.components.EmptyState
-import com.suchmusic.compose.ui.components.LocalPageBackdrop
+import com.suchmusic.compose.ui.components.PageRecordOnChange
 import com.suchmusic.compose.ui.components.PageScaffold
 import com.suchmusic.compose.ui.components.SongRow
+import com.suchmusic.compose.ui.components.currentDialogBackdrop
 import com.suchmusic.compose.ui.nav.AppRoute
 import com.suchmusic.compose.ui.nav.NavController
+import com.suchmusic.compose.ui.screens.sheets.SongActionOverlayHost
 import com.suchmusic.compose.ui.theme.LocalGraph
 
 /**
@@ -55,12 +57,20 @@ import com.suchmusic.compose.ui.theme.LocalGraph
 fun CollectionScreen(kind: CollectionKind, nav: NavController) {
     val graph = LocalGraph.current
     val snapshot by graph.libraryStore.state.collectAsState()
+    val playerState by graph.playerController.state.collectAsState()
+    val currentKey = playerState.current?.key
     val songs: List<Song> = if (kind == CollectionKind.Liked) snapshot.liked else snapshot.recent
     val likedKeys = remember(snapshot.liked) { snapshot.liked.mapTo(HashSet()) { it.key } }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var actionSong by remember { mutableStateOf<Song?>(null) }
 
-    PageScaffold(title = kind.title, onBack = { nav.pop() }) { behavior, pads ->
-        val dialogBackdrop = overlayDialogBackdrop(LocalPageBackdrop.current)
+    PageScaffold(
+        title = kind.title,
+        onBack = { nav.pop() },
+        recordKey = "collection-${kind.name}",
+    ) { behavior, pads ->
+        val dialogBackdrop = currentDialogBackdrop()
+        PageRecordOnChange(songs.size, currentKey)
         val listState = rememberLazyListState()
 
         if (songs.isEmpty()) {
@@ -81,7 +91,11 @@ fun CollectionScreen(kind: CollectionKind, nav: NavController) {
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().scrollEdge(listState, behavior),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .overScrollVertical()
+                    .scrollEndHaptic()
+                    .scrollEdge(listState, behavior),
                 contentPadding = pads,
             ) {
                 item(key = "collection-header") {
@@ -110,41 +124,50 @@ fun CollectionScreen(kind: CollectionKind, nav: NavController) {
                             graph.playerController.playQueue(songs, index)
                             nav.push(AppRoute.Player)
                         },
+                        isPlaying = song.key == currentKey,
                         isLiked = song.key in likedKeys,
                         onToggleLike = { graph.libraryStore.toggleLike(song) },
+                        onMore = { actionSong = song },
                     )
                 }
             }
         }
 
-        if (showClearConfirm) {
-            OverlayDialog(
-                show = true,
-                title = "清空最近播放？",
-                summary = "只会清空播放记录，不会删除收藏和歌单。",
-                liquidGlassBackdrop = dialogBackdrop,
-                onDismissRequest = { showClearConfirm = false },
+        SongActionOverlayHost(
+            song = actionSong,
+            isLiked = actionSong?.let { it.key in likedKeys } == true,
+            backdrop = dialogBackdrop,
+            onDismiss = { actionSong = null },
+        )
+
+        OverlayDialog(
+            show = showClearConfirm,
+            title = "清空最近播放？",
+            summary = "只会清空播放记录，不会删除收藏和歌单。",
+            liquidGlassBackdrop = dialogBackdrop,
+            enableWindowDim = true,
+            onDismissRequest = { showClearConfirm = false },
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-                ) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { showClearConfirm = false },
-                        backdrop = dialogBackdrop,
-                        primary = false,
-                    )
-                    TextButton(
-                        text = "清空",
-                        onClick = {
-                            graph.libraryStore.clearRecent()
-                            showClearConfirm = false
-                        },
-                        backdrop = dialogBackdrop,
-                        primary = true,
-                    )
-                }
+                FlatTextButton(
+                    text = "取消",
+                    onClick = { showClearConfirm = false },
+                    colors = ButtonDefaults.textButtonColors(),
+                    modifier = Modifier.weight(1f),
+                )
+                FlatTextButton(
+                    text = "清空",
+                    onClick = {
+                        graph.libraryStore.clearRecent()
+                        showClearConfirm = false
+                    },
+                    colors = ButtonDefaults.textButtonColors(),
+                    textColor = NexioTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }

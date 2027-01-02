@@ -12,7 +12,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
+import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.suchmusic.compose.ui.components.PageScaffold
@@ -23,11 +25,11 @@ private data class Section(val title: String, val body: String)
 private val Sections = listOf(
     Section(
         title = "我们收集什么",
-        body = "不收集。SuchMusic 没有账号体系，也不需要登录。你的收藏、歌单、最近播放、搜索历史、主题设置与播放现场全部只保存在这台设备的本地存储里，不会上传到任何服务器。",
+        body = "不收集。SuchMusic 没有账号体系，也不需要登录。你的收藏、歌单、最近播放、搜索历史、推荐口味偏好、主题设置与播放现场全部只保存在这台设备的本地存储里，不会上传到任何服务器。",
     ),
     Section(
         title = "网络请求去了哪里",
-        body = "为了搜索歌曲、获取榜单 / 歌单详情、歌词与播放地址，应用会直接向网易云音乐的公开接口发起 HTTPS 请求；封面图片从网易云图片 CDN 下载并缓存在本机。请求中只包含搜索关键词、歌曲 / 歌单编号等必要参数，不包含任何可识别你身份的信息。",
+        body = "为了搜索歌曲、获取榜单 / 歌单详情、歌词与播放地址，应用会直接向网易云音乐与酷狗音乐的公开接口发起 HTTPS 请求；封面图片从对应图片 CDN 下载并缓存在本机。请求中只包含搜索关键词、歌曲 / 歌单编号等必要参数，不包含任何可识别你身份的信息。",
     ),
     Section(
         title = "本地音乐",
@@ -39,7 +41,7 @@ private val Sections = listOf(
     ),
     Section(
         title = "版权声明",
-        body = "曲库、歌词与封面版权归网易云音乐及原作者所有。本应用为第三方客户端，仅用于学习交流与个人使用，请支持正版音乐。",
+        body = "曲库、歌词与封面版权归网易云音乐、酷狗音乐及原作者所有。本应用为第三方客户端，仅用于学习交流与个人使用，请支持正版音乐。",
     ),
     Section(
         title = "免责声明",
@@ -49,11 +51,15 @@ private val Sections = listOf(
 
 @Composable
 fun AgreementScreen(nav: NavController) {
-    PageScaffold(title = "用户协议与隐私", onBack = { nav.pop() }) { behavior, pads ->
+    PageScaffold(title = "用户协议与隐私", onBack = { nav.pop() }, recordKey = "agreement") { behavior, pads ->
         val listState = rememberLazyListState()
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().scrollEdge(listState, behavior),
+            modifier = Modifier
+                .fillMaxSize()
+                .overScrollVertical()
+                .scrollEndHaptic()
+                .scrollEdge(listState, behavior),
             contentPadding = pads,
         ) {
             item(key = "agreement-intro") {

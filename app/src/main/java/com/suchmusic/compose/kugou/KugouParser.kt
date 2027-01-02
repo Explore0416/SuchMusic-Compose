@@ -302,6 +302,22 @@ object KugouParser {
         return out.toList()
     }
 
+    /** 解析酷狗热搜列表（`mobilecdn.kugou.com/api/v3/search/hot` → `data.info[].keyword`）。 */
+    fun parseHotSearches(json: String, limit: Int = 12): List<String> {
+        val root = toJsonObject(json) ?: return emptyList()
+        val list = extractList(root, "data", "info")
+            ?: extractList(root, "data", "list")
+            ?: return emptyList()
+        val out = LinkedHashSet<String>()
+        for (i in 0 until list.length()) {
+            val obj = list.optJSONObject(i) ?: continue
+            val word = firstString(obj, "keyword", "name", "word")
+            if (word.isNotEmpty()) out.add(word)
+            if (out.size >= limit) break
+        }
+        return out.toList()
+    }
+
     data class ExtractedUrl(
         val url: String?,
         val status: Int,

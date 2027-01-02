@@ -29,22 +29,28 @@ import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Music
 import com.haooz.nexioui.icon.extended.Play
+import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.suchmusic.compose.core.formatCount
 import com.suchmusic.compose.data.repo.MusicSourceRouter
-import com.suchmusic.compose.model.Source
 import com.suchmusic.compose.model.PlaylistDetail
+import com.suchmusic.compose.model.Song
+import com.suchmusic.compose.model.Source
 import com.suchmusic.compose.ui.components.AppIcon
 import com.suchmusic.compose.ui.components.Artwork
 import com.suchmusic.compose.ui.components.EmptyState
 import com.suchmusic.compose.ui.components.ErrorState
 import com.suchmusic.compose.ui.components.LoadingState
+import com.suchmusic.compose.ui.components.PageRecordOnChange
 import com.suchmusic.compose.ui.components.PageScaffold
 import com.suchmusic.compose.ui.components.SongRow
+import com.suchmusic.compose.ui.components.currentDialogBackdrop
 import com.suchmusic.compose.ui.nav.AppRoute
 import com.suchmusic.compose.ui.nav.NavController
+import com.suchmusic.compose.ui.screens.sheets.SongActionOverlayHost
 import com.suchmusic.compose.ui.theme.LocalGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -99,7 +105,10 @@ fun PlaylistDetailScreen(route: AppRoute.PlaylistDetail, nav: NavController) {
     val scope = rememberCoroutineScope()
     val state = remember(route.source, route.id) { PlaylistDetailState(graph.musicRouter, route.source, route.name, scope) }
     val library by graph.libraryStore.state.collectAsState()
+    val playerState by graph.playerController.state.collectAsState()
+    val currentKey = playerState.current?.key
     val likedKeys = remember(library.liked) { library.liked.mapTo(HashSet()) { it.key } }
+    var actionSong by remember { mutableStateOf<Song?>(null) }
 
     LaunchedEffect(route.source, route.id) { state.loadIfNeeded(route.id) }
 
@@ -107,7 +116,10 @@ fun PlaylistDetailScreen(route: AppRoute.PlaylistDetail, nav: NavController) {
     PageScaffold(
         title = detail?.name?.ifBlank { route.name } ?: route.name.ifBlank { "歌单详情" },
         onBack = { nav.pop() },
+        recordKey = "playlist-${route.source.name}-${route.id}",
     ) { behavior, pads ->
+        val dialogBackdrop = currentDialogBackdrop()
+        PageRecordOnChange(state.loading, detail?.tracks?.size ?: 0, state.error, currentKey)
         val listState = rememberLazyListState()
         when {
             state.loading && detail == null -> Box(
@@ -129,7 +141,11 @@ fun PlaylistDetailScreen(route: AppRoute.PlaylistDetail, nav: NavController) {
 
             detail != null -> LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().scrollEdge(listState, behavior),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .overScrollVertical()
+                    .scrollEndHaptic()
+                    .scrollEdge(listState, behavior),
                 contentPadding = pads,
             ) {
                 item(key = "playlist-header") {
@@ -164,8 +180,10 @@ fun PlaylistDetailScreen(route: AppRoute.PlaylistDetail, nav: NavController) {
                                 graph.playerController.playQueue(detail.tracks, index)
                                 nav.push(AppRoute.Player)
                             },
+                            isPlaying = song.key == currentKey,
                             isLiked = song.key in likedKeys,
                             onToggleLike = { graph.libraryStore.toggleLike(song) },
+                            onMore = { actionSong = song },
                         )
                     }
                 }
@@ -173,6 +191,13 @@ fun PlaylistDetailScreen(route: AppRoute.PlaylistDetail, nav: NavController) {
 
             else -> Unit
         }
+
+        SongActionOverlayHost(
+            song = actionSong,
+            isLiked = actionSong?.let { it.key in likedKeys } == true,
+            backdrop = dialogBackdrop,
+            onDismiss = { actionSong = null },
+        )
     }
 }
 

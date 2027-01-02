@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -30,8 +32,9 @@ import com.haooz.nexioui.progressindicator.CircularProgressIndicator
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.shape.continuousBackground
+import com.suchmusic.compose.ui.theme.SuchDesign
 
-/** 居中的加载态。 */
+/** 居中的清透加载态。 */
 @Composable
 fun LoadingState(
     modifier: Modifier = Modifier,
@@ -39,12 +42,12 @@ fun LoadingState(
     compact: Boolean = false,
 ) {
     Column(
-        modifier = modifier.fillMaxWidth().padding(vertical = if (compact) 20.dp else 48.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = if (compact) 24.dp else 56.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        CircularProgressIndicator(progress = null, size = 22.dp, strokeWidth = 2.dp)
-        Spacer(Modifier.height(10.dp))
+        CircularProgressIndicator(progress = null, size = 24.dp, strokeWidth = 2.4.dp)
+        Spacer(Modifier.height(12.dp))
         NexioText(
             text = text,
             style = NexioTheme.textStyles.footnote1,
@@ -53,7 +56,7 @@ fun LoadingState(
     }
 }
 
-/** 居中的错误态（带重试）。失败文案空时给兜底。 */
+/** 居中的简洁错误态（带重试胶囊按钮）。 */
 @Composable
 fun ErrorState(
     message: String,
@@ -62,7 +65,7 @@ fun ErrorState(
     compact: Boolean = false,
 ) {
     Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = if (compact) 20.dp else 40.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = if (compact) 24.dp else 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         NexioText(
@@ -71,17 +74,23 @@ fun ErrorState(
             color = NexioTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
         Button(
             onClick = onRetry,
             colors = ButtonDefaults.buttonColorsPrimary(),
+            cornerRadius = 20.dp,
+            insideMargin = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
         ) {
-            NexioText("重试", style = NexioTheme.textStyles.button)
+            NexioText(
+                text = "重试",
+                style = NexioTheme.textStyles.headline2.copy(fontWeight = FontWeight.SemiBold),
+                color = NexioTheme.colorScheme.onPrimary,
+            )
         }
     }
 }
 
-/** 空态：图标 + 标题 + 说明 + 可选动作。 */
+/** 极简明亮空态：柔彩图标徽章 + 清晰标题 + 轻盈说明 + 可选主动作。 */
 @Composable
 fun EmptyState(
     icon: ImageVector,
@@ -91,27 +100,28 @@ fun EmptyState(
     actionText: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
+    val accent = if (NexioTheme.isDark) SuchDesign.BlueDark else SuchDesign.BlueLight
     Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 44.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 52.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
-                .size(64.dp)
-                .continuousBackground(NexioTheme.colorScheme.surfaceVariant, 20.dp),
+                .size(68.dp)
+                .continuousBackground(SuchDesign.bentoTint(accent), 22.dp),
             contentAlignment = Alignment.Center,
         ) {
             AppIcon(
                 icon = icon,
                 contentDescription = null,
-                tint = NexioTheme.colorScheme.onSurfaceVariantSummary,
-                size = 28.dp,
+                tint = accent,
+                size = 30.dp,
             )
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
         NexioText(
             text = title,
-            style = NexioTheme.textStyles.headline2,
+            style = NexioTheme.textStyles.headline1.copy(fontWeight = FontWeight.SemiBold),
             textAlign = TextAlign.Center,
         )
         if (!subtitle.isNullOrBlank()) {
@@ -124,59 +134,52 @@ fun EmptyState(
             )
         }
         if (actionText != null && onAction != null) {
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = onAction, colors = ButtonDefaults.buttonColorsPrimary()) {
-                NexioText(actionText, style = NexioTheme.textStyles.button)
+            Spacer(Modifier.height(18.dp))
+            Button(
+                onClick = onAction,
+                colors = ButtonDefaults.buttonColorsPrimary(),
+                cornerRadius = 20.dp,
+                insideMargin = PaddingValues(horizontal = 24.dp, vertical = 11.dp),
+            ) {
+                NexioText(
+                    text = actionText,
+                    style = NexioTheme.textStyles.headline2.copy(fontWeight = FontWeight.SemiBold),
+                    color = NexioTheme.colorScheme.onPrimary,
+                )
             }
         }
     }
 }
 
-/** 骨架屏色块：轻微呼吸，不产生逐帧重组。 */
+/** 骨架屏色块：通透呼吸，不产生逐帧重组。 */
 @Composable
 fun SkeletonBox(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 16.dp,
+    cornerRadius: Dp = 18.dp,
 ) {
     val transition = rememberInfiniteTransition(label = "skeleton")
     val alpha by transition.animateFloat(
         initialValue = 0.45f,
-        targetValue = 0.9f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900),
-            repeatMode = RepeatMode.Reverse,
-        ),
+        targetValue = 0.90f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
         label = "skeletonAlpha",
     )
-    val color: Color = NexioTheme.colorScheme.surfaceVariant
+    val baseColor: Color = NexioTheme.colorScheme.surfaceContainerHigh
     Box(
         modifier = modifier
             .graphicsLayer { this.alpha = alpha }
-            .continuousBackground(color = color, cornerRadius = cornerRadius),
+            .continuousBackground(baseColor, cornerRadius),
     )
 }
 
-/** 行内错误提示（首页某个区块失败时用，不打断整页）。 */
+/** 首页横向卡片占位。 */
 @Composable
-fun InlineError(
-    message: String,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.Start,
-    ) {
-        NexioText(
-            text = message.ifBlank { "加载失败" },
-            style = NexioTheme.textStyles.footnote1,
-            color = NexioTheme.colorScheme.onSurfaceVariantSummary,
-        )
-        Spacer(Modifier.height(4.dp))
-        com.haooz.nexioui.button.FlatTextButton(
-            text = "重试",
-            onClick = onRetry,
-            colors = ButtonDefaults.textButtonColors(),
-        )
+fun CardSkeleton(size: Dp = 160.dp) {
+    Column(modifier = Modifier.width(size)) {
+        SkeletonBox(modifier = Modifier.size(size), cornerRadius = 24.dp)
+        Spacer(Modifier.height(10.dp))
+        SkeletonBox(modifier = Modifier.width(size * 0.82f).height(14.dp), cornerRadius = 7.dp)
+        Spacer(Modifier.height(6.dp))
+        SkeletonBox(modifier = Modifier.width(size * 0.54f).height(12.dp), cornerRadius = 6.dp)
     }
 }

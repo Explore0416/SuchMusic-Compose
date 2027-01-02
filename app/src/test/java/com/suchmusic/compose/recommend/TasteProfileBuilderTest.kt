@@ -83,4 +83,34 @@ class TasteProfileBuilderTest {
         assertTrue(TasteProfileBuilder.splitArtists("未知歌手").isEmpty())
         assertEquals("未知歌手", TasteProfileBuilder.primaryArtist("未知歌手"))
     }
+
+    @Test
+    fun `hourCounts boosts artists frequently heard in the current time window and includes nowPlaying seed`() {
+        val now = 1_800_000_000_000L
+        val nightCounts = MutableList(24) { if (it == 23) 10 else 0 }
+        val morningCounts = MutableList(24) { if (it == 8) 10 else 0 }
+        val nightArtist = song("深夜歌", "深夜歌手")
+        val morningArtist = song("清晨歌", "清晨歌手")
+        val playing = Song(id = "123456", name = "此刻在听", artist = "当下歌手", durationMs = 200_000)
+
+        val history = PlayHistorySnapshot(
+            entries = listOf(
+                PlayStat(nightArtist, count = 10, lastPlayedAt = now - 3_000L, completionSum = 9.0, completionCount = 10, hourCounts = nightCounts),
+                PlayStat(morningArtist, count = 10, lastPlayedAt = now - 3_000L, completionSum = 9.0, completionCount = 10, hourCounts = morningCounts),
+            ),
+        )
+        val nightProfile = TasteProfileBuilder.build(
+            history = history,
+            library = LibrarySnapshot(),
+            hour = 23,
+            minute = 0,
+            weekday = 6,
+            nowMillis = now,
+            nowPlaying = playing,
+        )
+        assertEquals("深夜歌手", nightProfile.topArtists.first().name)
+        assertTrue(nightProfile.hourArtists.contains("深夜歌手"))
+        assertEquals("此刻在听", nightProfile.seedSongs.first().name)
+        assertTrue(nightProfile.promptText.contains("这个时段常听：深夜歌手"))
+    }
 }

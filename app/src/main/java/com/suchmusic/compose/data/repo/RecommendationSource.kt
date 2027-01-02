@@ -23,4 +23,10 @@ interface RecommendationSource {
     suspend fun playlistDetail(id: String): Result<PlaylistDetail>
 
     suspend fun hotSongs(limit: Int): List<Song>
+
+    /** 协同过滤相似歌曲（听过某首种子歌的用户也喜欢）。 */
+    suspend fun similarSongs(songId: String, limit: Int = 10): List<Song> = emptyList()
+
+    /** 歌手热门单曲（一次请求即可召回，比逐张专辑更轻量）。 */
+    suspend fun artistTopSongs(artistId: String): List<Song> = emptyList()
 }

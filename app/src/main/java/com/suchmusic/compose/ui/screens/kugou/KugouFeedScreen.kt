@@ -28,19 +28,23 @@ import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Music
 import com.haooz.nexioui.icon.extended.Play
+import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.suchmusic.compose.kugou.KugouPlatform
 import com.suchmusic.compose.model.Song
 import com.suchmusic.compose.ui.components.AppIcon
 import com.suchmusic.compose.ui.components.EmptyState
-import com.suchmusic.compose.ui.components.ErrorState
 import com.suchmusic.compose.ui.components.LoadingState
+import com.suchmusic.compose.ui.components.PageRecordOnChange
 import com.suchmusic.compose.ui.components.PageScaffold
 import com.suchmusic.compose.ui.components.SongRow
+import com.suchmusic.compose.ui.components.currentDialogBackdrop
 import com.suchmusic.compose.ui.nav.AppRoute
 import com.suchmusic.compose.ui.nav.NavController
+import com.suchmusic.compose.ui.screens.sheets.SongActionOverlayHost
 import com.suchmusic.compose.ui.theme.LocalGraph
 
 /** 酷狗专题歌曲列表：每日推荐 / 私人 FM（与自建歌单共用播放器与收藏能力）。 */
@@ -51,6 +55,8 @@ fun KugouFeedScreen(route: AppRoute.KugouFeed, nav: NavController) {
     val api = if (platform == KugouPlatform.Lite) graph.kugouLiteApi else graph.kugouStdApi
     val accounts by graph.kugouCredentials.accounts.collectAsState()
     val library by graph.libraryStore.state.collectAsState()
+    val playerState by graph.playerController.state.collectAsState()
+    val currentKey = playerState.current?.key
     val likedKeys = remember(library.liked) { library.liked.mapTo(HashSet()) { it.key } }
 
     val isFm = route.kind == "personal_fm"
@@ -60,6 +66,7 @@ fun KugouFeedScreen(route: AppRoute.KugouFeed, nav: NavController) {
     var songs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var subtitle by remember { mutableStateOf("") }
     var retryToken by remember { mutableStateOf(0) }
+    var actionSong by remember { mutableStateOf<Song?>(null) }
 
     LaunchedEffect(platform, isFm, retryToken) {
         loading = true
@@ -85,7 +92,13 @@ fun KugouFeedScreen(route: AppRoute.KugouFeed, nav: NavController) {
         loading = false
     }
 
-    PageScaffold(title = title, onBack = { nav.pop() }) { behavior, pads ->
+    PageScaffold(
+        title = title,
+        onBack = { nav.pop() },
+        recordKey = "kugou-feed-${route.platformCode}-${route.kind}",
+    ) { behavior, pads ->
+        val dialogBackdrop = currentDialogBackdrop()
+        PageRecordOnChange(loading, songs.size, currentKey)
         val listState = rememberLazyListState()
         when {
             loading -> Box(
@@ -110,7 +123,11 @@ fun KugouFeedScreen(route: AppRoute.KugouFeed, nav: NavController) {
 
             else -> LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().scrollEdge(listState, behavior),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .overScrollVertical()
+                    .scrollEndHaptic()
+                    .scrollEdge(listState, behavior),
                 contentPadding = pads,
             ) {
                 item(key = "feed-header") {
@@ -148,8 +165,10 @@ fun KugouFeedScreen(route: AppRoute.KugouFeed, nav: NavController) {
                 itemsIndexed(songs, key = { index, song -> "${song.key}#$index" }) { index, song ->
                     SongRow(
                         song = song,
+                        isPlaying = song.key == currentKey,
                         isLiked = song.key in likedKeys,
                         onToggleLike = { graph.libraryStore.toggleLike(song) },
+                        onMore = { actionSong = song },
                         onClick = {
                             graph.playerController.playQueue(songs, index)
                             nav.push(AppRoute.Player)
@@ -158,5 +177,12 @@ fun KugouFeedScreen(route: AppRoute.KugouFeed, nav: NavController) {
                 }
             }
         }
+
+        SongActionOverlayHost(
+            song = actionSong,
+            isLiked = actionSong?.let { it.key in likedKeys } == true,
+            backdrop = dialogBackdrop,
+            onDismiss = { actionSong = null },
+        )
     }
 }

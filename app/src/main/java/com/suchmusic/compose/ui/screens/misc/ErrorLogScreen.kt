@@ -27,11 +27,14 @@ import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Info
+import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.suchmusic.compose.core.CrashLog
 import com.suchmusic.compose.ui.components.EmptyState
+import com.suchmusic.compose.ui.components.PageRecordOnChange
 import com.suchmusic.compose.ui.components.PageScaffold
 import com.suchmusic.compose.ui.nav.NavController
 
@@ -47,7 +50,9 @@ fun ErrorLogScreen(nav: NavController) {
     PageScaffold(
         title = "错误日志",
         onBack = { nav.pop() },
+        recordKey = "error-log",
     ) { behavior, pads ->
+        PageRecordOnChange(log != null)
         val listState = rememberLazyListState()
         val content = log
         if (content.isNullOrBlank()) {
@@ -64,7 +69,11 @@ fun ErrorLogScreen(nav: NavController) {
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().scrollEdge(listState, behavior),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .overScrollVertical()
+                    .scrollEndHaptic()
+                    .scrollEdge(listState, behavior),
                 contentPadding = pads,
             ) {
                 item(key = "hint") {

@@ -22,8 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.material.NexioMaterialLevel
-import com.haooz.nexioui.theme.NexioDarkColorScheme
-import com.haooz.nexioui.theme.NexioLightColorScheme
+import com.haooz.nexioui.theme.NexioColorScheme
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.window.ScreenCornerRadiiPx
 import com.suchmusic.compose.AppGraph
@@ -36,16 +35,15 @@ import kotlin.math.min
 /** 全局依赖容器（只在 UI 层读取）。 */
 val LocalGraph = staticCompositionLocalOf<AppGraph> { error("LocalGraph 未提供") }
 
-/** 是否启用动态背景光晕（由主题统一下发）。 */
+/** 是否启用动态极光背景（由主题统一下发）。 */
 val LocalDynamicBackground = staticCompositionLocalOf { true }
 
 /**
- * 应用主题：NexioTheme（语义色板 + 交互指示 + 弹簧回弹）包装。
+ * 应用主题：基于定制明亮极光色板（[SuchLightColorScheme] / [SuchDarkColorScheme]）的 [NexioTheme]。
  *
- * - 深浅模式：跟随系统 / 浅色 / 深色
- * - 动态取色：读取系统壁纸主色派生强调色，并保证对比度
- * - 材质档位：写入全局 [NexioMaterial.level]
- * - 状态栏 / 导航栏图标明暗与主题同步
+ * - 浅色：通透瓷白画布 + 纯白浮层卡片 + 鲜艳极光蓝紫点缀
+ * - 深色：深邃星夜黑曜 + 蓝灰玻璃浮层 + 星光高亮字色
+ * - 动态取色：开启时用壁纸主色微调强调色组并保持高对比度
  */
 @Composable
 fun SuchMusicTheme(settings: AppSettings, content: @Composable () -> Unit) {
@@ -54,7 +52,7 @@ fun SuchMusicTheme(settings: AppSettings, content: @Composable () -> Unit) {
         ThemeMode.Light -> false
         ThemeMode.Dark -> true
     }
-    val base = if (dark) NexioDarkColorScheme else NexioLightColorScheme
+    val base = if (dark) SuchDarkColorScheme else SuchLightColorScheme
     val seed = rememberDynamicSeed(settings.dynamicColor)
     val scheme = remember(base, seed, dark) {
         if (seed != null) deriveScheme(base, seed, dark) else base
@@ -83,7 +81,6 @@ fun SuchMusicTheme(settings: AppSettings, content: @Composable () -> Unit) {
     }
 }
 
-/** 状态栏 / 导航栏图标颜色跟随主题，避免深色底黑图标看不清。 */
 @Composable
 private fun SystemBarsAppearanceEffect(dark: Boolean) {
     val view = LocalView.current
@@ -96,7 +93,6 @@ private fun SystemBarsAppearanceEffect(dark: Boolean) {
     }
 }
 
-/** 读取系统壁纸主色作为动态取色的种子（Android 8.1+）。 */
 @Composable
 private fun rememberDynamicSeed(enabled: Boolean): Color? {
     if (!enabled) return null
@@ -111,19 +107,15 @@ private fun readWallpaperSeed(context: Context): Color? {
         val colors = manager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
         val primary = colors?.primaryColor ?: colors?.secondaryColor ?: colors?.tertiaryColor
         if (primary == null) null else Color(primary.toArgb())
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         null
     }
 }
 
 /**
- * 以 [seed] 重算强调色组，其余槽位沿用 [base]（纯函数，可单测）。
- *
- * - 深色底把种子提亮、浅色底略压暗，避免刺眼或发闷
- * - 只改 primary / primaryContainer / secondary 与三个 surfaceContainer 的轻微染色
- * - `on*` 颜色按 WCAG 对比度从黑白中选更清楚的那个
+ * 以 [seed] 重算强调色组，其余槽位沿用 [base]（纯函数，保留完整单测兼容）。
  */
-fun deriveScheme(base: com.haooz.nexioui.theme.NexioColorScheme, seed: Color, isDark: Boolean): com.haooz.nexioui.theme.NexioColorScheme {
+fun deriveScheme(base: NexioColorScheme, seed: Color, isDark: Boolean): NexioColorScheme {
     val primary = if (isDark) lerp(seed, Color.White, 0.28f) else lerp(seed, Color.Black, 0.08f)
     val onPrimary = bestOnColor(primary)
     val primaryContainer = lerp(base.primaryContainer, primary, if (isDark) 0.38f else 0.22f)
@@ -157,12 +149,8 @@ fun contrastRatio(a: Color, b: Color): Float {
     return (lighter + 0.05f) / (darker + 0.05f)
 }
 
-private const val TINT = 0.05f
+private const val TINT = 0.04f
 
-/**
- * 屏幕物理圆角：Android 12+ 读取真实圆角，读不到或低版本给保守值。
- * 转场中栈顶页面按它裁切圆角，不能传 `Zero`。
- */
 @Composable
 fun rememberScreenCornerRadii(): ScreenCornerRadiiPx {
     val view = LocalView.current
@@ -170,7 +158,7 @@ fun rememberScreenCornerRadii(): ScreenCornerRadiiPx {
     val fallbackPx = with(density) { 40.dp.toPx() }
     return remember(view, fallbackPx) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching {
+            try {
                 val wm = view.context.getSystemService(WindowManager::class.java)
                 val insets = wm.currentWindowMetrics.windowInsets
                 val tl = insets.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
@@ -187,7 +175,9 @@ fun rememberScreenCornerRadii(): ScreenCornerRadiiPx {
                 } else {
                     ScreenCornerRadiiPx.uniform(fallbackPx)
                 }
-            }.getOrElse { ScreenCornerRadiiPx.uniform(fallbackPx) }
+            } catch (_: Throwable) {
+                ScreenCornerRadiiPx.uniform(fallbackPx)
+            }
         } else {
             ScreenCornerRadiiPx.uniform(fallbackPx)
         }

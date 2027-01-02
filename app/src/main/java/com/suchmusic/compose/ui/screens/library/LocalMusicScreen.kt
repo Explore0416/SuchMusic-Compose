@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,7 +38,9 @@ import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Folder
 import com.haooz.nexioui.icon.extended.Play
+import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.suchmusic.compose.core.runCatchingIo
@@ -47,10 +50,13 @@ import com.suchmusic.compose.ui.components.AppIcon
 import com.suchmusic.compose.ui.components.EmptyState
 import com.suchmusic.compose.ui.components.ErrorState
 import com.suchmusic.compose.ui.components.LoadingState
+import com.suchmusic.compose.ui.components.PageRecordOnChange
 import com.suchmusic.compose.ui.components.PageScaffold
 import com.suchmusic.compose.ui.components.SongRow
+import com.suchmusic.compose.ui.components.currentDialogBackdrop
 import com.suchmusic.compose.ui.nav.AppRoute
 import com.suchmusic.compose.ui.nav.NavController
+import com.suchmusic.compose.ui.screens.sheets.SongActionOverlayHost
 import com.suchmusic.compose.ui.theme.LocalGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -178,7 +184,15 @@ fun LocalMusicScreen(nav: NavController) {
         if (granted) state.scan(context)
     }
 
-    PageScaffold(title = "本地音乐", onBack = { nav.pop() }) { behavior, pads ->
+    val library by graph.libraryStore.state.collectAsState()
+    val playerState by graph.playerController.state.collectAsState()
+    val currentKey = playerState.current?.key
+    val likedKeys = remember(library.liked) { library.liked.mapTo(HashSet()) { it.key } }
+    var actionSong by remember { mutableStateOf<Song?>(null) }
+
+    PageScaffold(title = "本地音乐", onBack = { nav.pop() }, recordKey = "local-music") { behavior, pads ->
+        val dialogBackdrop = currentDialogBackdrop()
+        PageRecordOnChange(granted, state.scanning, state.songs.size, state.error, currentKey)
         val listState = rememberLazyListState()
         when {
             !granted -> Box(
@@ -190,7 +204,12 @@ fun LocalMusicScreen(nav: NavController) {
                     title = "授权读取本地音乐",
                     subtitle = "仅用于扫描并播放本机音频，不会上传任何文件",
                     actionText = "授权并扫描",
-                    onAction = { runCatching { permissionLauncher.launch(permission) } },
+                    onAction = {
+                        try {
+                            permissionLauncher.launch(permission)
+                        } catch (_: Throwable) {
+                        }
+                    },
                 )
             }
 
@@ -226,7 +245,11 @@ fun LocalMusicScreen(nav: NavController) {
 
             else -> LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().scrollEdge(listState, behavior),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .overScrollVertical()
+                    .scrollEndHaptic()
+                    .scrollEdge(listState, behavior),
                 contentPadding = pads,
             ) {
                 item(key = "local-header") {
@@ -274,6 +297,10 @@ fun LocalMusicScreen(nav: NavController) {
                 ) { index, song ->
                     SongRow(
                         song = song,
+                        isPlaying = song.key == currentKey,
+                        isLiked = song.key in likedKeys,
+                        onToggleLike = { graph.libraryStore.toggleLike(song) },
+                        onMore = { actionSong = song },
                         onClick = {
                             graph.playerController.playQueue(state.songs, index)
                             nav.push(AppRoute.Player)
@@ -282,5 +309,12 @@ fun LocalMusicScreen(nav: NavController) {
                 }
             }
         }
+
+        SongActionOverlayHost(
+            song = actionSong,
+            isLiked = actionSong?.let { it.key in likedKeys } == true,
+            backdrop = dialogBackdrop,
+            onDismiss = { actionSong = null },
+        )
     }
 }

@@ -36,8 +36,10 @@ import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Music
+import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.progressindicator.CircularProgressIndicator
 import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.textfield.TextField
@@ -50,7 +52,9 @@ import com.suchmusic.compose.model.Source
 import com.suchmusic.compose.ui.components.Artwork
 import com.suchmusic.compose.ui.components.EmptyState
 import com.suchmusic.compose.ui.components.LoadingState
+import com.suchmusic.compose.ui.components.PageRecordOnChange
 import com.suchmusic.compose.ui.components.PageScaffold
+import com.suchmusic.compose.ui.components.currentDialogBackdrop
 import com.suchmusic.compose.ui.nav.AppRoute
 import com.suchmusic.compose.ui.nav.NavController
 import com.suchmusic.compose.ui.theme.LocalGraph
@@ -118,7 +122,10 @@ fun KugouPlaylistsScreen(nav: NavController) {
     PageScaffold(
         title = "酷狗歌单",
         onBack = { nav.pop() },
+        recordKey = "kugou-playlists-${importPlatform.name}",
     ) { behavior, pads ->
+        val dialogBackdrop = currentDialogBackdrop()
+        PageRecordOnChange(loading, topPlaylists.size, ranks.size, myGroups.size)
         val listState = rememberLazyListState()
         if (loading && topPlaylists.isEmpty() && ranks.isEmpty()) {
             Box(
@@ -130,7 +137,11 @@ fun KugouPlaylistsScreen(nav: NavController) {
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().scrollEdge(listState, behavior),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .overScrollVertical()
+                    .scrollEndHaptic()
+                    .scrollEdge(listState, behavior),
                 contentPadding = pads,
             ) {
                 // 导入歌单
@@ -154,6 +165,7 @@ fun KugouPlaylistsScreen(nav: NavController) {
                             ),
                             title = "解析音源平台",
                             summary = importPlatform.label,
+                            liquidGlassBackdrop = dialogBackdrop,
                             insideMargin = PaddingValues(horizontal = 0.dp, vertical = 6.dp),
                         )
                         TextField(

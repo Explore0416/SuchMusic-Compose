@@ -30,6 +30,7 @@ import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheet
 import com.haooz.nexioui.button.Button
 import com.haooz.nexioui.button.ButtonDefaults
+import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Delete
@@ -39,10 +40,10 @@ import com.haooz.nexioui.icon.extended.Play
 import com.haooz.nexioui.icon.extended.Rename
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.overlaydialog.OverlayDialog
-import com.haooz.nexioui.overlaydialog.overlayDialogBackdrop
+import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText
-import com.haooz.nexioui.textbutton.TextButton
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.shape.continuousBackground
 import com.suchmusic.compose.model.UserPlaylist
@@ -50,8 +51,10 @@ import com.suchmusic.compose.ui.components.AppIcon
 import com.suchmusic.compose.ui.components.Artwork
 import com.suchmusic.compose.ui.components.EmptyState
 import com.suchmusic.compose.ui.components.LocalPageBackdrop
+import com.suchmusic.compose.ui.components.PageRecordOnChange
 import com.suchmusic.compose.ui.components.PageScaffold
 import com.suchmusic.compose.ui.components.SongRow
+import com.suchmusic.compose.ui.components.currentDialogBackdrop
 import com.suchmusic.compose.ui.nav.AppRoute
 import com.suchmusic.compose.ui.nav.NavController
 import com.suchmusic.compose.ui.screens.sheets.PlaylistNameDialog
@@ -64,6 +67,8 @@ import com.suchmusic.compose.ui.theme.LocalGraph
 fun UserPlaylistDetailScreen(route: AppRoute.UserPlaylistDetail, nav: NavController) {
     val graph = LocalGraph.current
     val libraryState by graph.libraryStore.state.collectAsState()
+    val playerState by graph.playerController.state.collectAsState()
+    val currentKey = playerState.current?.key
     val playlist: UserPlaylist? = libraryState.playlists.firstOrNull { it.id == route.id }
     val likedKeys = remember(libraryState.liked) { libraryState.liked.mapTo(HashSet()) { it.key } }
 
@@ -74,6 +79,7 @@ fun UserPlaylistDetailScreen(route: AppRoute.UserPlaylistDetail, nav: NavControl
     PageScaffold(
         title = playlist?.name ?: "歌单",
         onBack = { nav.pop() },
+        recordKey = "user-playlist-${route.id}",
         endAction = { backdropAlpha, shadowAlpha ->
             if (playlist != null) {
                 IconButton(
@@ -87,7 +93,8 @@ fun UserPlaylistDetailScreen(route: AppRoute.UserPlaylistDetail, nav: NavControl
             }
         },
     ) { behavior, pads ->
-        val dialogBackdrop = overlayDialogBackdrop(LocalPageBackdrop.current)
+        val dialogBackdrop = currentDialogBackdrop()
+        PageRecordOnChange(playlist?.songs?.size ?: -1, playlist?.name, currentKey)
         val listState = rememberLazyListState()
 
         if (playlist == null) {
@@ -104,7 +111,11 @@ fun UserPlaylistDetailScreen(route: AppRoute.UserPlaylistDetail, nav: NavControl
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().scrollEdge(listState, behavior),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .overScrollVertical()
+                    .scrollEndHaptic()
+                    .scrollEdge(listState, behavior),
                 contentPadding = pads,
             ) {
                 item(key = "user-playlist-header") {
@@ -123,7 +134,7 @@ fun UserPlaylistDetailScreen(route: AppRoute.UserPlaylistDetail, nav: NavControl
                         EmptyState(
                             icon = NexioIcons.Music,
                             title = "歌单还是空的",
-                            subtitle = "在播放页「更多 → 添加到歌单」就能把歌加进来",
+                            subtitle = "在歌曲菜单或播放页点「添加到歌单」就能把歌加进来",
                         )
                     }
                 } else {
@@ -138,6 +149,7 @@ fun UserPlaylistDetailScreen(route: AppRoute.UserPlaylistDetail, nav: NavControl
                                 graph.playerController.playQueue(playlist.songs, index)
                                 nav.push(AppRoute.Player)
                             },
+                            isPlaying = song.key == currentKey,
                             isLiked = song.key in likedKeys,
                             onToggleLike = { graph.libraryStore.toggleLike(song) },
                             onRemove = { graph.libraryStore.removeFromPlaylist(playlist.id, song.key) },
@@ -151,6 +163,7 @@ fun UserPlaylistDetailScreen(route: AppRoute.UserPlaylistDetail, nav: NavControl
         BlurBottomSheet(
             show = showMenu && playlist != null,
             title = "歌单操作",
+            dimBackground = true,
             onDismissRequest = { showMenu = false },
             liquidGlassBackdrop = dialogBackdrop,
             contentRecordKey = "user-playlist-menu",
@@ -201,27 +214,29 @@ fun UserPlaylistDetailScreen(route: AppRoute.UserPlaylistDetail, nav: NavControl
                 title = "删除歌单？",
                 summary = "「${playlist.name}」里的 ${playlist.songs.size} 首歌会从歌单移除，歌曲本身不受影响。",
                 liquidGlassBackdrop = dialogBackdrop,
+                enableWindowDim = true,
                 onDismissRequest = { showDelete = false },
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    TextButton(
+                    FlatTextButton(
                         text = "取消",
                         onClick = { showDelete = false },
-                        backdrop = dialogBackdrop,
-                        primary = false,
+                        colors = ButtonDefaults.textButtonColors(),
+                        modifier = Modifier.weight(1f),
                     )
-                    TextButton(
+                    FlatTextButton(
                         text = "删除",
                         onClick = {
                             showDelete = false
                             graph.libraryStore.deletePlaylist(playlist.id)
                             nav.pop()
                         },
-                        backdrop = dialogBackdrop,
-                        primary = true,
+                        colors = ButtonDefaults.textButtonColors(),
+                        textColor = NexioTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }

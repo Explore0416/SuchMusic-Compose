@@ -98,4 +98,10 @@ class KugouParserTest {
         assertEquals("collection_3_123_456_0", KugouApi.parsePlaylistId("https://www.kugou.com/yy/special/single/1.html?listid=collection_3_123_456_0"))
         assertNull(KugouApi.parsePlaylistId("随便一段文字"))
     }
+
+    @Test
+    fun `parses and deduplicates kugou hot searches`() {
+        val json = """{"status":1,"data":{"info":[{"keyword":" 周杰伦 "},{"keyword":"周杰伦"},{"keyword":""},{"keyword":"稻香"}]}}"""
+        assertEquals(listOf("周杰伦", "稻香"), KugouParser.parseHotSearches(json))
+    }
 }

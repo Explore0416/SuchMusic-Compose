@@ -227,4 +227,52 @@ class NeteaseParserTest {
         assertTrue(NeteaseParser.parseHotSearch("""{"code":200}""").isEmpty())
         assertEquals(0, NeteaseParser.parseCloudSearch("""{"code":200}""", 0, 20).items.size)
     }
+
+    @Test
+    fun `parses hot search detail search suggest and default keyword`() {
+        val hotDetail = """{"code":200,"data":[{"searchWord":" 晴天 "},{"searchWord":"晴天"},{"searchWord":"起风了"}]}"""
+        assertEquals(listOf("晴天", "起风了"), NeteaseParser.parseHotSearchDetail(hotDetail))
+
+        val mobileSuggest = """{"code":200,"result":{"allMatch":[{"keyword":"周杰伦 晴天"},{"keyword":"周杰伦 晴天"},{"keyword":"周杰伦 稻香"}]}}"""
+        assertEquals(listOf("周杰伦 晴天", "周杰伦 稻香"), NeteaseParser.parseSearchSuggest(mobileSuggest))
+
+        val webSuggest = """
+            {"code":200,"result":{
+              "artists":[{"name":"周杰伦"}],
+              "songs":[{"name":"七里香","artists":[{"name":"周杰伦"}]}]
+            }}
+        """.trimIndent()
+        assertEquals(listOf("七里香 周杰伦", "周杰伦"), NeteaseParser.parseSearchSuggestWeb(webSuggest))
+
+        val defaultKw = """{"code":200,"data":{"showKeyword":"大家都在搜：稻香","realkeyword":"稻香"}}"""
+        assertEquals("稻香", NeteaseParser.parseDefaultSearchKeyword(defaultKw))
+    }
+
+    @Test
+    fun `parses similar songs and artist top songs`() {
+        val simiJson = """
+            {"code":200,"songs":[
+              {"id":101,"name":"枫","duration":275000,"fee":8,
+               "artists":[{"name":"周杰伦"}],
+               "album":{"name":"十一月的萧邦","picUrl":"http://p1.music.126.net/f.jpg"}}
+            ]}
+        """.trimIndent()
+        val simi = NeteaseParser.parseSimilarSongs(simiJson)
+        assertEquals(1, simi.size)
+        assertEquals("枫", simi[0].name)
+        assertEquals("周杰伦", simi[0].artist)
+        assertEquals("https://p1.music.126.net/f.jpg", simi[0].coverUrl)
+
+        val topJson = """
+            {"code":200,"songs":[
+              {"id":202,"name":"反方向的钟","dt":258000,"fee":0,
+               "ar":[{"name":"周杰伦"}],
+               "al":{"name":"Jay","picUrl":"https://p2.music.126.net/j.jpg"}}
+            ]}
+        """.trimIndent()
+        val top = NeteaseParser.parseArtistTopSongs(topJson)
+        assertEquals(1, top.size)
+        assertEquals("反方向的钟", top[0].name)
+        assertEquals(258_000L, top[0].durationMs)
+    }
 }

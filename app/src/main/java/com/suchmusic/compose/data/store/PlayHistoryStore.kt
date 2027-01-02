@@ -1,9 +1,14 @@
 package com.suchmusic.compose.data.store
 
 import com.suchmusic.compose.model.Song
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,12 +39,18 @@ data class PlayHistorySnapshot(
  *
  * 这是「猜你想听」的本地特征来源，不上传；最多保留 300 首。
  */
-class PlayHistoryStore(private val store: KeyValueStore) {
+class PlayHistoryStore(
+    private val store: KeyValueStore,
+    private val ioScope: kotlinx.coroutines.CoroutineScope? = null,
+) {
 
     private val _state = MutableStateFlow(load())
     val state: StateFlow<PlayHistorySnapshot> = _state.asStateFlow()
 
     val snapshot: PlayHistorySnapshot get() = _state.value
+
+    private val persistLock = Any()
+    private var writeJob: kotlinx.coroutines.Job? = null
 
     fun recordStart(song: Song, hour: Int, now: Long = System.currentTimeMillis()) {
         val safeHour = hour.coerceIn(0, 23)
@@ -89,9 +100,25 @@ class PlayHistoryStore(private val store: KeyValueStore) {
 
     fun clear() = update(PlayHistorySnapshot())
 
+    fun flush() {
+        synchronized(persistLock) { writeJob?.cancel() }
+        store.putString(KEY_HISTORY, encode(_state.value))
+    }
+
     private fun update(snapshot: PlayHistorySnapshot) {
         _state.value = snapshot
-        store.putString(KEY_HISTORY, encode(snapshot))
+        val scope = ioScope
+        if (scope == null) {
+            store.putString(KEY_HISTORY, encode(snapshot))
+        } else {
+            synchronized(persistLock) {
+                writeJob?.cancel()
+                writeJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    kotlinx.coroutines.delay(300L)
+                    store.putString(KEY_HISTORY, encode(_state.value))
+                }
+            }
+        }
     }
 
     private fun load(): PlayHistorySnapshot {

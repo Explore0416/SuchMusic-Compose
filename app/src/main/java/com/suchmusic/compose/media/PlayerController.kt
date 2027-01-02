@@ -43,6 +43,9 @@ class PlayerController(
     /** 由 AppGraph 注入：清空队列时通知服务退出。 */
     var onPlaybackStopped: (() -> Unit)? = null
 
+    /** 由 AppGraph 注入：曲目结算完成度 / 跳过时同步给推荐反馈引擎。 */
+    var onTrackFinished: ((song: Song, completion: Double) -> Unit)? = null
+
     private val restored = library.snapshot.savedQueue
 
     private val _state = MutableStateFlow(
@@ -101,6 +104,39 @@ class PlayerController(
             error = null,
         )
         loadCurrent()
+    }
+
+    /** 下一首播放：插到当前曲目之后；若队列为空则直接开始播放。 */
+    fun enqueueNext(song: Song) {
+        val snapshot = _state.value
+        if (snapshot.queue.isEmpty() || snapshot.current == null) {
+            playQueue(listOf(song), 0)
+            return
+        }
+        if (snapshot.current.key == song.key) return
+        val existingIdx = snapshot.queue.indexOfFirst { it.key == song.key }
+        val nextQueue = snapshot.queue.toMutableList()
+        var currentIdx = snapshot.index
+        if (existingIdx >= 0) {
+            nextQueue.removeAt(existingIdx)
+            if (existingIdx < currentIdx) currentIdx--
+        }
+        val insertAt = (currentIdx + 1).coerceIn(0, nextQueue.size)
+        nextQueue.add(insertAt, song)
+        _state.value = snapshot.copy(queue = nextQueue, index = currentIdx)
+        persistQueue()
+    }
+
+    /** 追加到当前队列末尾（若队列为空直接播放）。 */
+    fun addToQueueEnd(song: Song) {
+        val snapshot = _state.value
+        if (snapshot.queue.isEmpty() || snapshot.current == null) {
+            playQueue(listOf(song), 0)
+            return
+        }
+        if (snapshot.queue.any { it.key == song.key }) return
+        _state.value = snapshot.copy(queue = snapshot.queue + song)
+        persistQueue()
     }
 
     fun playAt(index: Int) {
@@ -399,7 +435,7 @@ class PlayerController(
     }
 
     private fun finalizePlayed(completion: Double? = null) {
-        if (playHistory == null || !currentStarted || currentFinalized) return
+        if (!currentStarted || currentFinalized) return
         val song = _state.value.current ?: return
         val duration = _state.value.durationMs
         val ratio = completion ?: if (duration > 0L) {
@@ -407,7 +443,8 @@ class PlayerController(
         } else {
             0.0
         }
-        playHistory.recordFinish(song.key, ratio)
+        playHistory?.recordFinish(song.key, ratio)
+        onTrackFinished?.invoke(song, ratio)
         currentFinalized = true
     }
 
@@ -502,7 +539,7 @@ class PlayerController(
                 ensureTicker(loadToken)
                 onPlaybackStarted?.invoke()
             }
-            snapshot.current?.let { markStarted(it) }
+            markStarted(snapshot.current)
         } else {
             advance(1)
         }

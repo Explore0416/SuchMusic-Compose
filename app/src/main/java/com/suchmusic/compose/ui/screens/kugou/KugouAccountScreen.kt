@@ -47,8 +47,10 @@ import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.overlaydialog.OverlayDialog
+import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.progressindicator.CircularProgressIndicator
 import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.textfield.TextField
@@ -61,7 +63,9 @@ import com.suchmusic.compose.kugou.KugouCredentials
 import com.suchmusic.compose.kugou.KugouPlatform
 import com.suchmusic.compose.kugou.KugouQrSession
 import com.suchmusic.compose.kugou.KugouSign
+import com.suchmusic.compose.ui.components.PageRecordOnChange
 import com.suchmusic.compose.ui.components.PageScaffold
+import com.suchmusic.compose.ui.components.currentDialogBackdrop
 import com.suchmusic.compose.ui.nav.AppRoute
 import com.suchmusic.compose.ui.nav.NavController
 import com.suchmusic.compose.ui.theme.LocalGraph
@@ -169,11 +173,20 @@ fun KugouAccountScreen(route: AppRoute.KugouAccount, nav: NavController) {
         dfidJob.cancel()
     }
 
-    PageScaffold(title = platform.label, onBack = { nav.pop() }) { behavior, pads ->
+    PageScaffold(
+        title = platform.label,
+        onBack = { nav.pop() },
+        recordKey = "kugou-account-${platform.name}",
+    ) { behavior, pads ->
+        PageRecordOnChange(account.isLoggedIn, qrState, vipBusy)
         val listState = rememberLazyListState()
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().scrollEdge(listState, behavior),
+            modifier = Modifier
+                .fillMaxSize()
+                .overScrollVertical()
+                .scrollEndHaptic()
+                .scrollEdge(listState, behavior),
             contentPadding = pads,
         ) {
             if (!account.isLoggedIn) {
@@ -459,7 +472,7 @@ fun KugouAccountScreen(route: AppRoute.KugouAccount, nav: NavController) {
             item(key = "hint") {
                 NexioText(
                     text = if (platform == KugouPlatform.Lite) {
-                        "小提示：未登录也能使用酷狗概念版搜索、榜单与免费歌曲；开启「失败自动回退网易云」后，酷狗无完整版权的歌曲会自动匹配网易云完整版。"
+                        "小提示：未登录也能使用酷狗概念版搜索、榜单与免费歌曲；开启「跨源自动回退」后，酷狗无完整版权的歌曲会自动匹配网易云完整版。"
                     } else {
                         "酷狗音乐（标准版）与概念版权益不通用，请在对应平台 App 内扫码授权。"
                     },
@@ -469,34 +482,37 @@ fun KugouAccountScreen(route: AppRoute.KugouAccount, nav: NavController) {
                 )
             }
         }
-    }
 
-    OverlayDialog(
-        show = showLogout,
-        title = "退出 ${platform.label} 登录？",
-        summary = "将清除本机保存的 token 与 userid，不影响本地收藏和歌单。",
-        onDismissRequest = { showLogout = false },
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp, Alignment.End),
+        OverlayDialog(
+            show = showLogout,
+            title = "退出 ${platform.label} 登录？",
+            summary = "将清除本机保存的 token 与 userid，不影响本地收藏和歌单。",
+            liquidGlassBackdrop = currentDialogBackdrop(),
+            enableWindowDim = true,
+            onDismissRequest = { showLogout = false },
         ) {
-            FlatTextButton(
-                text = "取消",
-                onClick = { showLogout = false },
-                colors = ButtonDefaults.textButtonColors(),
-                textColor = NexioTheme.colorScheme.primary,
-            )
-            FlatTextButton(
-                text = "退出登录",
-                onClick = {
-                    showLogout = false
-                    credentials.clear(platform)
-                    qrState = QrUiState.Preparing
-                },
-                colors = ButtonDefaults.textButtonColors(),
-                textColor = NexioTheme.colorScheme.error,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+            ) {
+                FlatTextButton(
+                    text = "取消",
+                    onClick = { showLogout = false },
+                    colors = ButtonDefaults.textButtonColors(),
+                    modifier = Modifier.weight(1f),
+                )
+                FlatTextButton(
+                    text = "退出登录",
+                    onClick = {
+                        showLogout = false
+                        credentials.clear(platform)
+                        qrState = QrUiState.Preparing
+                    },
+                    colors = ButtonDefaults.textButtonColors(),
+                    textColor = NexioTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }

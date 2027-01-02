@@ -19,7 +19,9 @@ import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Music
+import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.shape.continuousBackground
@@ -34,6 +36,20 @@ private data class ChangelogEntry(
 )
 
 private val Changelog = listOf(
+    ChangelogEntry(
+        version = "2.0.0",
+        date = "2027-01-02",
+        title = "全新极光光感 UI 重构 · 全品牌灵动岛歌词 · 智能推荐升级",
+        items = listOf(
+            "全新光感视觉系统：升级 NexioUI 0.2.5，重塑浅色瓷白 / 深色星夜双套主题色板与四点极光画布，彻底消除旧版发灰发闷观感",
+            "全页面重构：首页极光问候 + 炫彩微光搜索胶囊 + 心情快捷入口 + 无框大封面画廊；搜索页热搜胶囊云与实时联想；音乐库 2×2 彩色 Bento 磁贴 + 双列封面歌单网格；我的页光感名片 + 彩色图标徽章",
+            "光感全屏播放页：浅色日光极光柔光背景 + 封面主色弥散投影 + 70dp 极光主播放键 + 2 行实时歌词轻预览条，迷你条支持实时同步歌词与左右轻滑切歌",
+            "多品牌灵动岛 / 超级岛歌词：独立媒体控制与歌词胶囊双通知架构，深度适配小米 HyperOS 3 超级岛、Android 16+ 原生 Live Updates、OPPO ColorOS、vivo 原子岛与魅族 Flyme 实时同步",
+            "网易云 & 酷狗接口现代化：接入网易云 EAPI AES-128-ECB 加密与匿名凭证、实时搜索联想、默认热词、相似歌曲协同过滤与歌手热门金曲；酷狗概念版补齐热搜与搜索联想，支持网易云 ↔ 酷狗双向完整版回退",
+            "性能与推荐升级：播放队列异步分表持久化、封面 RGB_565 与 48×48 预模糊降内存；新增本机在线口味学习与实时喜欢/不感兴趣反馈，推理模型 45 秒空闲自动释放内存",
+            "版本号 2.0.0（189）",
+        ),
+    ),
     ChangelogEntry(
         version = "1.9.0",
         date = "2026-12-26",
@@ -118,11 +134,15 @@ private val Changelog = listOf(
 
 @Composable
 fun ChangelogScreen(nav: NavController) {
-    PageScaffold(title = "更新日志", onBack = { nav.pop() }) { behavior, pads ->
+    PageScaffold(title = "更新日志", onBack = { nav.pop() }, recordKey = "changelog") { behavior, pads ->
         val listState = rememberLazyListState()
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().scrollEdge(listState, behavior),
+            modifier = Modifier
+                .fillMaxSize()
+                .overScrollVertical()
+                .scrollEndHaptic()
+                .scrollEdge(listState, behavior),
             contentPadding = pads,
         ) {
             items(Changelog.size, key = { "changelog-${Changelog[it].version}" }) { index ->

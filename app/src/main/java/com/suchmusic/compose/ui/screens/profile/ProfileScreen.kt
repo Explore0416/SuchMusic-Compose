@@ -1,5 +1,7 @@
 package com.suchmusic.compose.ui.screens.profile
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,250 +15,234 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.haooz.nexioui.arrowpreference.ArrowPreference
-import com.haooz.nexioui.card.Card
-import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.ChevronForward
 import com.haooz.nexioui.icon.extended.Download
-import com.haooz.nexioui.icon.extended.Favorites
-import com.haooz.nexioui.icon.extended.FavoritesFill
-import com.haooz.nexioui.icon.extended.Folder
 import com.haooz.nexioui.icon.extended.Info
 import com.haooz.nexioui.icon.extended.Link
 import com.haooz.nexioui.icon.extended.Music
 import com.haooz.nexioui.icon.extended.Playlist
-import com.haooz.nexioui.icon.extended.Recent
 import com.haooz.nexioui.icon.extended.Settings
 import com.haooz.nexioui.icon.extended.Update
+import com.haooz.nexioui.overscroll.overScrollVertical
+import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.nexioui.topappbar.SharedScrollBehavior
+import com.haooz.nexioui.topappbar.collapsibleTopInset
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.softglass.shape.continuousBackground
+import com.haooz.softglass.shape.continuousBorder
 import com.suchmusic.compose.BuildConfig
 import com.suchmusic.compose.core.CrashLog
 import com.suchmusic.compose.core.formatBytes
-import com.suchmusic.compose.model.CollectionKind
+import com.suchmusic.compose.kugou.KugouPlatform
 import com.suchmusic.compose.recommend.ModelStatus
 import com.suchmusic.compose.ui.components.AppIcon
 import com.suchmusic.compose.ui.components.SectionHeader
 import com.suchmusic.compose.ui.nav.AppRoute
 import com.suchmusic.compose.ui.nav.NavController
 import com.suchmusic.compose.ui.theme.LocalGraph
+import com.suchmusic.compose.ui.theme.SuchDesign
 
 /**
- * 我的：本机听众卡片 + 数据统计 + 全部功能入口（无账号体系，数据只在本机）。
- *
- * 版式全部遵循 NexioUI：语义色 + `Card` 分组 + `ArrowPreference` 行 + G2 圆角，
- * 每一项都跳到真实可用的页面。
+ * 旗舰「我的」空间（Gemini 极光视觉卡片 × ChatGPT 极净分组卡片 × NexioUI G2 连续圆角）：
+ * - 顶部光感听众名片卡（极光徽标 + 三色统计磁贴，一键直达曲库）
+ * - 鲜艳极光「猜你想听」主推横幅（实时展示推荐氛围 / 模型状态）
+ * - 酷狗概念版、标准版与系统设置采用清晰细描边浮层卡 + 彩色图标徽章，一目了然
  */
 @Composable
 fun ProfileScreen(
     nav: NavController,
+    scrollBehavior: SharedScrollBehavior,
     onOpenLibrary: () -> Unit,
-    padding: PaddingValues,
+    topInset: Dp,
     bottomInset: Dp,
 ) {
     val graph = LocalGraph.current
     val context = LocalContext.current
     val library by graph.libraryStore.state.collectAsState()
+    val playHistory by graph.playHistoryStore.state.collectAsState()
     val update by graph.updateManager.state.collectAsState()
     val recommendation by graph.recommendationEngine.cached.collectAsState()
     val modelStatus by graph.modelManager.status.collectAsState()
     val kugouAccounts by graph.kugouCredentials.accounts.collectAsState()
     val currentSource by graph.musicRouter.currentSource.collectAsState()
     val hasCrashLog = remember { CrashLog.latestFile(context) != null }
+    val totalPlays = remember(playHistory.entries) { playHistory.entries.sumOf { it.count } }
+    val listState = rememberLazyListState()
+    val isDark = NexioTheme.isDark
+
+    val blue = if (isDark) SuchDesign.BlueDark else SuchDesign.BlueLight
+    val indigo = if (isDark) SuchDesign.IndigoDark else SuchDesign.IndigoLight
+    val violet = if (isDark) SuchDesign.VioletDark else SuchDesign.VioletLight
+    val pink = if (isDark) SuchDesign.PinkDark else SuchDesign.PinkLight
+    val cyan = if (isDark) SuchDesign.CyanDark else SuchDesign.CyanLight
+    val emerald = if (isDark) SuchDesign.EmeraldDark else SuchDesign.EmeraldLight
+    val amber = if (isDark) SuchDesign.AmberDark else SuchDesign.AmberLight
+    val coral = SuchDesign.heartColor()
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(top = 8.dp, bottom = bottomInset + 8.dp),
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .scrollEdge(listState, scrollBehavior)
+            .collapsibleTopInset(scrollBehavior)
+            .overScrollVertical()
+            .scrollEndHaptic(),
+        contentPadding = PaddingValues(top = topInset, bottom = bottomInset),
     ) {
         item(key = "profile-hero") {
             ProfileHero(
                 liked = library.liked.size,
                 playlists = library.playlists.size,
-                recent = library.recent.size,
+                totalPlays = totalPlays,
+                onOpenLibrary = onOpenLibrary,
             )
         }
 
-        item(key = "profile-quick-title") {
-            SectionHeader(title = "我的音乐", subtitle = "喜欢、歌单与本机收藏")
-        }
-        item(key = "profile-quick") {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QuickTile(
-                        icon = NexioIcons.FavoritesFill,
-                        title = "我喜欢的音乐",
-                        subtitle = if (library.liked.isEmpty()) "还没有收藏" else "${library.liked.size} 首 · 点这里播放",
-                        modifier = Modifier.weight(1f),
-                        onClick = { nav.push(AppRoute.Collection(CollectionKind.Liked)) },
-                    )
-                    QuickTile(
-                        icon = NexioIcons.Recent,
-                        title = "最近播放",
-                        subtitle = if (library.recent.isEmpty()) "还没有记录" else "${library.recent.size} 首",
-                        modifier = Modifier.weight(1f),
-                        onClick = { nav.push(AppRoute.Collection(CollectionKind.Recent)) },
-                    )
+        item(key = "profile-guess-spotlight") {
+            val status = modelStatus
+            val summary = recommendation?.let { "此刻氛围：${it.mood} · ${it.model}" }
+                ?: when (status) {
+                    is ModelStatus.Ready -> "智能引擎 + 0.6B 模型已就绪，点我立刻挑歌"
+                    is ModelStatus.Downloading -> "可选模型下载中 ${(status.fraction * 100).toInt()}%"
+                    is ModelStatus.Verifying -> "模型校验中…"
+                    else -> "本机画像与实时口味学习，即开即用"
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QuickTile(
-                        icon = NexioIcons.Playlist,
-                        title = "自建歌单",
-                        subtitle = if (library.playlists.isEmpty()) "去音乐库新建" else "${library.playlists.size} 个歌单",
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenLibrary,
-                    )
-                    QuickTile(
-                        icon = NexioIcons.Folder,
-                        title = "本地音乐",
-                        subtitle = "扫描并播放本机音频",
-                        modifier = Modifier.weight(1f),
-                        onClick = { nav.push(AppRoute.LocalMusic) },
-                    )
-                }
+            val badge = when (status) {
+                is ModelStatus.Ready -> "0.6B · ${formatBytes(status.sizeBytes)}"
+                is ModelStatus.Downloading -> "${(status.fraction * 100).toInt()}%"
+                else -> "立即挑歌"
             }
+            ProfileGuessBanner(
+                summary = summary,
+                badge = badge,
+                onClick = { nav.push(AppRoute.GuessYouLike()) },
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+            )
         }
 
         item(key = "profile-kugou-title") {
             SectionHeader(title = "音源与酷狗账号", subtitle = "当前音源：${currentSource.label}")
         }
         item(key = "profile-kugou") {
-            val lite = kugouAccounts[com.suchmusic.compose.kugou.KugouPlatform.Lite]
-            val std = kugouAccounts[com.suchmusic.compose.kugou.KugouPlatform.Standard]
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                cornerRadius = CardDefaults.CornerRadius,
-                insideMargin = PaddingValues(vertical = 4.dp),
-                colors = CardDefaults.defaultColors(color = NexioTheme.colorScheme.surfaceContainer),
-            ) {
+            val lite = kugouAccounts[KugouPlatform.Lite]
+            val std = kugouAccounts[KugouPlatform.Standard]
+            ProfileGroupCard {
                 ProfileEntry(
                     icon = NexioIcons.Music,
+                    accent = emerald,
                     title = "酷狗概念版",
                     summary = if (lite?.isLoggedIn == true) {
                         "已登录 · uid ${lite.userId} · 可领每日免费 VIP"
                     } else {
-                        "扫码登录后可领每日免费 VIP、听完整 VIP 曲库"
+                        "扫码登录后可领每日免费 VIP、畅听完整曲库"
                     },
-                    endText = if (lite?.isLoggedIn == true) "管理" else "登录",
+                    badgeText = if (lite?.isLoggedIn == true) "已登录" else "去登录",
+                    badgeAccent = if (lite?.isLoggedIn == true) emerald else blue,
                     onClick = { nav.push(AppRoute.KugouAccount("lite")) },
                 )
-                HorizontalDivider()
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
                 ProfileEntry(
                     icon = NexioIcons.Music,
+                    accent = blue,
                     title = "酷狗音乐（标准版）",
                     summary = if (std?.isLoggedIn == true) "已登录 · uid ${std.userId}" else "标准版账号扫码登录",
-                    endText = if (std?.isLoggedIn == true) "管理" else "登录",
+                    badgeText = if (std?.isLoggedIn == true) "已登录" else "登录",
+                    badgeAccent = if (std?.isLoggedIn == true) emerald else NexioTheme.colorScheme.onSurfaceVariantSummary,
                     onClick = { nav.push(AppRoute.KugouAccount("standard")) },
                 )
-                HorizontalDivider()
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
                 ProfileEntry(
                     icon = NexioIcons.Playlist,
-                    title = "酷狗歌单",
+                    accent = violet,
+                    title = "酷狗歌单与电台",
                     summary = "我的歌单、每日推荐、私人 FM、排行榜与链接导入",
                     onClick = { nav.push(AppRoute.KugouPlaylists) },
                 )
             }
         }
 
-        item(key = "profile-discover-title") {
-            SectionHeader(title = "发现", subtitle = "本机小模型与你的播放口味")
-        }
-        item(key = "profile-discover") {
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                cornerRadius = CardDefaults.CornerRadius,
-                insideMargin = PaddingValues(vertical = 4.dp),
-                colors = CardDefaults.defaultColors(color = NexioTheme.colorScheme.surfaceContainer),
-            ) {
-                val status = modelStatus
-                ProfileEntry(
-                    icon = NexioIcons.Music,
-                    title = "猜你想听",
-                    summary = recommendation?.let { "上次预测：${it.mood} · 点我换一批" }
-                        ?: when (status) {
-                            is ModelStatus.Ready -> "小模型已就绪，点我开始预测"
-                            is ModelStatus.Downloading -> "模型下载中 ${(status.fraction * 100).toInt()}%"
-                            is ModelStatus.Verifying -> "模型校验中…"
-                            else -> "结合口味与此刻时段，预测接下来想听的歌"
-                        },
-                    endText = when (status) {
-                        is ModelStatus.Ready -> "本机 · ${formatBytes(status.sizeBytes)}"
-                        is ModelStatus.Downloading -> "${(status.fraction * 100).toInt()}%"
-                        else -> "0.6B"
-                    },
-                    onClick = { nav.push(AppRoute.GuessYouLike) },
-                )
-            }
-        }
-
         item(key = "profile-settings-title") {
-            SectionHeader(title = "设置与关于", subtitle = "外观、音效、更新与隐私")
+            SectionHeader(title = "设置与关于", subtitle = "外观、材质、灵动岛歌词、音效与隐私")
         }
         item(key = "profile-settings") {
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                cornerRadius = CardDefaults.CornerRadius,
-                insideMargin = PaddingValues(vertical = 4.dp),
-                colors = CardDefaults.defaultColors(color = NexioTheme.colorScheme.surfaceContainer),
-            ) {
+            ProfileGroupCard {
                 ProfileEntry(
                     icon = NexioIcons.Settings,
+                    accent = indigo,
                     title = "设置",
-                    summary = "主题、材质、均衡器、缓存与数据",
+                    summary = "主题、材质档位、音源回退、均衡器与存储管理",
                     onClick = { nav.push(AppRoute.Settings) },
                 )
-                HorizontalDivider()
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
                 ProfileEntry(
                     icon = NexioIcons.Download,
+                    accent = pink,
                     title = "检查更新",
                     summary = update.available?.let { "发现新版本 v${it.versionName}，点击升级" }
                         ?: "当前 v${BuildConfig.VERSION_NAME}",
-                    endText = update.available?.let { "v${it.versionName}" },
+                    badgeText = update.available?.let { "v${it.versionName}" },
+                    badgeAccent = pink,
                     onClick = { nav.push(AppRoute.Update) },
                 )
-                HorizontalDivider()
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
                 ProfileEntry(
                     icon = NexioIcons.Info,
+                    accent = cyan,
                     title = "关于 SuchMusic",
-                    summary = "版本与项目说明",
+                    summary = "版本与开源项目说明",
                     onClick = { nav.push(AppRoute.About) },
                 )
-                HorizontalDivider()
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
                 ProfileEntry(
                     icon = NexioIcons.Update,
+                    accent = amber,
                     title = "更新日志",
-                    summary = "每个版本带来了什么",
+                    summary = "查看历史版本改进",
                     onClick = { nav.push(AppRoute.Changelog) },
                 )
-                HorizontalDivider()
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
                 ProfileEntry(
                     icon = NexioIcons.Link,
+                    accent = emerald,
                     title = "用户协议与隐私",
-                    summary = "我们如何对待你的数据",
+                    summary = "本机离线画像，绝不上传听歌记录",
                     onClick = { nav.push(AppRoute.Agreement) },
                 )
-                HorizontalDivider()
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
                 ProfileEntry(
                     icon = NexioIcons.Info,
+                    accent = coral,
                     title = "错误日志",
-                    summary = if (hasCrashLog) "有最近一次异常记录，点进查看并复制" else "运行正常，暂无崩溃记录",
-                    endText = if (hasCrashLog) "查看" else null,
+                    summary = if (hasCrashLog) "有最近一次异常记录，点进查看" else "运行正常，暂无崩溃记录",
+                    badgeText = if (hasCrashLog) "查看" else null,
+                    badgeAccent = coral,
                     onClick = { nav.push(AppRoute.ErrorLog) },
                 )
             }
@@ -275,167 +261,289 @@ fun ProfileScreen(
 }
 
 @Composable
-private fun ProfileHero(liked: Int, playlists: Int, recent: Int) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        cornerRadius = 28.dp,
-        insideMargin = PaddingValues(18.dp),
-        colors = CardDefaults.defaultColors(color = NexioTheme.colorScheme.surfaceContainer),
+private fun ProfileHero(
+    liked: Int,
+    playlists: Int,
+    totalPlays: Int,
+    onOpenLibrary: () -> Unit,
+) {
+    val isDark = NexioTheme.isDark
+    val cardShape = remember { ContinuousRoundedRectangle(28.dp) }
+    val emblemShape = remember { ContinuousRoundedRectangle(20.dp) }
+    val auroraBrush = SuchDesign.spotlightAuroraBrush()
+    val blue = if (isDark) SuchDesign.BlueDark else SuchDesign.BlueLight
+    val emerald = if (isDark) SuchDesign.EmeraldDark else SuchDesign.EmeraldLight
+    val violet = if (isDark) SuchDesign.VioletDark else SuchDesign.VioletLight
+    val coral = SuchDesign.heartColor()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .clip(cardShape)
+            .background(NexioTheme.colorScheme.surfaceContainer)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            blue.copy(alpha = if (isDark) 0.16f else 0.10f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * 0.92f, size.height * 0.08f),
+                        radius = size.width * 0.65f,
+                    ),
+                    radius = size.width * 0.65f,
+                    center = Offset(size.width * 0.92f, size.height * 0.08f),
+                )
+            }
+            .continuousBorder(0.85.dp, SuchDesign.cardBorder(), 28.dp)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = "进入我的曲库",
+                onClick = onOpenLibrary,
+            )
+            .padding(20.dp),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(62.dp)
-                        .continuousBackground(NexioTheme.colorScheme.primaryContainer, 22.dp),
-                    contentAlignment = Alignment.Center,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(emblemShape)
+                    .background(auroraBrush),
+                contentAlignment = Alignment.Center,
+            ) {
+                AppIcon(
+                    icon = NexioIcons.Music,
+                    contentDescription = null,
+                    tint = Color.White,
+                    size = 28.dp,
+                )
+            }
+            Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
+                NexioText(
+                    text = "SuchMusic 听众",
+                    style = NexioTheme.textStyles.title3.copy(
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.3).sp,
+                    ),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 6.dp),
                 ) {
-                    AppIcon(
-                        icon = NexioIcons.Music,
-                        contentDescription = null,
-                        tint = NexioTheme.colorScheme.onPrimaryContainer,
-                        size = 30.dp,
-                    )
-                }
-                Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
-                    NexioText(
-                        text = "SuchMusic 听众",
-                        style = NexioTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(top = 6.dp),
+                    Box(
+                        modifier = Modifier
+                            .continuousBackground(SuchDesign.bentoTint(emerald), 8.dp)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .continuousBackground(NexioTheme.colorScheme.primary.copy(alpha = 0.14f), 8.dp)
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                        ) {
-                            NexioText(
-                                text = "免登录",
-                                style = NexioTheme.textStyles.footnote2,
-                                color = NexioTheme.colorScheme.primary,
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
                         NexioText(
-                            text = "收藏与历史只保存在本机",
-                            style = NexioTheme.textStyles.footnote1,
-                            color = NexioTheme.colorScheme.onSurfaceVariantSummary,
+                            text = "本地优先",
+                            style = NexioTheme.textStyles.footnote2.copy(fontWeight = FontWeight.SemiBold),
+                            color = emerald,
                         )
                     }
+                    Spacer(Modifier.width(8.dp))
+                    NexioText(
+                        text = "收藏、画像与历史仅存本机",
+                        style = NexioTheme.textStyles.footnote1,
+                        color = NexioTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-            HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                HeroStat(value = liked.toString(), label = "我喜欢")
-                HeroStat(value = playlists.toString(), label = "自建歌单")
-                HeroStat(value = recent.toString(), label = "最近播放")
-            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            HeroStatPill(
+                value = totalPlays.toString(),
+                label = "累计播放",
+                accent = blue,
+                modifier = Modifier.weight(1f),
+            )
+            HeroStatPill(
+                value = liked.toString(),
+                label = "我喜欢",
+                accent = coral,
+                modifier = Modifier.weight(1f),
+            )
+            HeroStatPill(
+                value = playlists.toString(),
+                label = "自建歌单",
+                accent = violet,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
 
 @Composable
-private fun HeroStat(value: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun HeroStatPill(
+    value: String,
+    label: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .continuousBackground(SuchDesign.bentoTint(accent), 18.dp)
+            .continuousBorder(0.75.dp, SuchDesign.bentoBorder(accent), 18.dp)
+            .padding(vertical = 11.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         NexioText(
             text = value,
-            style = NexioTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+            style = NexioTheme.textStyles.title3.copy(
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum",
+            ),
+            color = accent,
         )
         NexioText(
             text = label,
-            style = NexioTheme.textStyles.footnote1,
-            color = NexioTheme.colorScheme.onSurfaceVariantSummary,
+            style = NexioTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
+            color = NexioTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 2.dp),
         )
     }
 }
 
+/** 鲜艳 Gemini 极光「猜你想听」快捷横幅。 */
 @Composable
-private fun QuickTile(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
+private fun ProfileGuessBanner(
+    summary: String,
+    badge: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        onClick = onClick,
-        modifier = modifier,
-        cornerRadius = 22.dp,
-        insideMargin = PaddingValues(14.dp),
-        colors = CardDefaults.defaultColors(color = NexioTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .continuousBackground(NexioTheme.colorScheme.primary.copy(alpha = 0.14f), 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                AppIcon(
-                    icon = icon,
-                    contentDescription = null,
-                    tint = NexioTheme.colorScheme.primary,
-                    size = 19.dp,
+    val shape = remember { ContinuousRoundedRectangle(24.dp) }
+    val brush = SuchDesign.spotlightAuroraBrush()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(brush)
+            .drawBehind {
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.16f),
+                    radius = size.height * 0.95f,
+                    center = Offset(size.width * 0.95f, size.height * 0.15f),
                 )
             }
+            .clickable(
+                role = Role.Button,
+                onClickLabel = "打开猜你想听",
+                onClick = onClick,
+            )
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             NexioText(
-                text = title,
-                style = NexioTheme.textStyles.headline2.copy(fontWeight = FontWeight.Medium),
-                maxLines = 1,
-                modifier = Modifier.padding(top = 10.dp),
+                text = "✦ 猜你想听",
+                style = NexioTheme.textStyles.headline1.copy(
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = Color.White,
             )
             NexioText(
-                text = subtitle,
-                style = NexioTheme.textStyles.footnote2,
-                color = NexioTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                modifier = Modifier.padding(top = 2.dp),
+                text = summary,
+                style = NexioTheme.textStyles.footnote1,
+                color = Color.White.copy(alpha = 0.88f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .continuousBackground(Color.White.copy(alpha = 0.22f), 14.dp)
+                .continuousBorder(0.75.dp, Color.White.copy(alpha = 0.34f), 14.dp)
+                .padding(horizontal = 11.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            NexioText(
+                text = badge,
+                style = NexioTheme.textStyles.footnote2.copy(fontWeight = FontWeight.SemiBold),
+                color = Color.White,
+            )
+            AppIcon(
+                icon = NexioIcons.ChevronForward,
+                contentDescription = null,
+                tint = Color.White,
+                size = 13.dp,
             )
         }
     }
 }
 
 @Composable
+private fun ProfileGroupCard(
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val shape = remember { ContinuousRoundedRectangle(24.dp) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .clip(shape)
+            .background(NexioTheme.colorScheme.surfaceContainer)
+            .continuousBorder(0.75.dp, SuchDesign.cardBorder(), 24.dp)
+            .padding(vertical = 4.dp),
+        content = content,
+    )
+}
+
+@Composable
 private fun ProfileEntry(
     icon: ImageVector,
+    accent: Color,
     title: String,
     summary: String,
     onClick: () -> Unit,
-    endText: String? = null,
+    badgeText: String? = null,
+    badgeAccent: Color = accent,
 ) {
     ArrowPreference(
         title = title,
         summary = summary,
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         startAction = {
             Box(
                 modifier = Modifier
-                    .padding(end = 12.dp)
-                    .size(38.dp)
-                    .continuousBackground(NexioTheme.colorScheme.surfaceVariant, 13.dp),
+                    .padding(end = 13.dp)
+                    .size(40.dp)
+                    .continuousBackground(SuchDesign.bentoTint(accent), 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 AppIcon(
                     icon = icon,
                     contentDescription = null,
-                    tint = NexioTheme.colorScheme.onSurfaceVariant,
+                    tint = accent,
                     size = 20.dp,
                 )
             }
         },
         endActions = {
-            if (!endText.isNullOrBlank()) {
-                NexioText(
-                    text = endText,
-                    style = NexioTheme.textStyles.footnote1,
-                    color = NexioTheme.colorScheme.onSurfaceVariantSummary,
-                )
+            if (!badgeText.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .continuousBackground(SuchDesign.bentoTint(badgeAccent), 10.dp)
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                ) {
+                    NexioText(
+                        text = badgeText,
+                        style = NexioTheme.textStyles.footnote2.copy(fontWeight = FontWeight.SemiBold),
+                        color = badgeAccent,
+                    )
+                }
             }
         },
         onClick = onClick,

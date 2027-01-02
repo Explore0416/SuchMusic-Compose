@@ -34,8 +34,8 @@ sealed interface AppRoute {
         override val key: String = "local-music"
     }
 
-    data object GuessYouLike : AppRoute {
-        override val key: String = "guess-you-like"
+    data class GuessYouLike(val initialTag: String? = null) : AppRoute {
+        override val key: String get() = "guess-you-like:${initialTag.orEmpty()}"
     }
 
     data object Settings : AppRoute {

@@ -23,22 +23,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.haooz.nexioui.button.Button
 import com.haooz.nexioui.button.ButtonDefaults
-import com.haooz.nexioui.button.FlatIconButton
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Refresh
+import com.haooz.nexioui.iconbutton.IconButton
+import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.progressindicator.CircularProgressIndicator
 import com.haooz.nexioui.progressindicator.LinearProgressIndicator
 import com.haooz.nexioui.progressindicator.ProgressIndicatorDefaults
 import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.suchmusic.compose.BuildConfig
 import com.suchmusic.compose.core.formatBytes
-import com.suchmusic.compose.ui.components.AppIcon
 import com.suchmusic.compose.ui.components.ErrorState
 import com.suchmusic.compose.ui.components.LoadingState
+import com.suchmusic.compose.ui.components.LocalPageBackdrop
+import com.suchmusic.compose.ui.components.PageRecordOnChange
 import com.suchmusic.compose.ui.components.PageScaffold
 import com.suchmusic.compose.ui.nav.NavController
 import com.suchmusic.compose.ui.theme.LocalGraph
@@ -60,30 +63,28 @@ fun UpdateScreen(nav: NavController) {
     PageScaffold(
         title = "检查更新",
         onBack = { nav.pop() },
-        endAction = { _, _ ->
-            FlatIconButton(
+        recordKey = "update",
+        endAction = { backdropAlpha, shadowAlpha ->
+            IconButton(
                 onClick = { manager.check(force = true) },
-                backgroundColor = NexioTheme.colorScheme.surfaceContainerHigh,
-                cornerRadius = 18.dp,
                 enabled = !state.checking,
-            ) {
-                if (state.checking) {
-                    CircularProgressIndicator(progress = null, size = 18.dp, strokeWidth = 2.dp)
-                } else {
-                    AppIcon(
-                        icon = NexioIcons.Refresh,
-                        contentDescription = "重新检查",
-                        tint = NexioTheme.colorScheme.onSurface,
-                        size = 20.dp,
-                    )
-                }
-            }
+                backdrop = LocalPageBackdrop.current,
+                icon = NexioIcons.Refresh,
+                contentDescription = "重新检查",
+                backdropAlpha = backdropAlpha,
+                shadowAlpha = shadowAlpha,
+            )
         },
     ) { behavior, pads ->
+        PageRecordOnChange(state.checking, state.available != null, state.error, state.download)
         val listState = rememberLazyListState()
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().scrollEdge(listState, behavior),
+            modifier = Modifier
+                .fillMaxSize()
+                .overScrollVertical()
+                .scrollEndHaptic()
+                .scrollEdge(listState, behavior),
             contentPadding = pads,
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {

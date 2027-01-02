@@ -178,4 +178,34 @@ class LibraryStoreTest {
         assertEquals(0L, queue.positionMs)
         assertEquals(PlayMode.RepeatAll, queue.mode)
     }
+
+    @Test
+    fun `queue persists in its own key and loads legacy embedded queue cleanly`() {
+        val kv = MemoryKeyValueStore()
+        val store = LibraryStore(kv)
+        store.toggleLike(song("1"))
+        val libraryBefore = kv.getString("library.v1")
+        assertNotNull(libraryBefore)
+
+        // Updating playback queue writes to queue.v1 without rewriting library.v1
+        store.saveQueue(listOf(song("1"), song("2")), 1, 15_000L, PlayMode.Shuffle)
+        assertEquals(libraryBefore, kv.getString("library.v1"))
+        assertNotNull(kv.getString("queue.v1"))
+
+        val reloaded = LibraryStore(kv)
+        assertEquals(1, reloaded.snapshot.savedQueue?.index)
+        assertEquals(15_000L, reloaded.snapshot.savedQueue?.positionMs)
+        assertEquals(PlayMode.Shuffle, reloaded.snapshot.savedQueue?.mode)
+
+        // Legacy upgrade: only library.v1 has embedded queue, no queue.v1 key
+        val legacyKv = MemoryKeyValueStore()
+        legacyKv.putString(
+            "library.v1",
+            """{"liked":[],"recent":[],"playlists":[],"searchHistory":[],"queue":{"songs":[{"id":"7","name":"老歌","artist":"老歌手"}],"index":0,"positionMs":9000,"mode":"RepeatOne"}}""",
+        )
+        val migrated = LibraryStore(legacyKv)
+        assertEquals("ne:7", migrated.snapshot.savedQueue?.songs?.single()?.key)
+        assertEquals(9_000L, migrated.snapshot.savedQueue?.positionMs)
+        assertEquals(PlayMode.RepeatOne, migrated.snapshot.savedQueue?.mode)
+    }
 }

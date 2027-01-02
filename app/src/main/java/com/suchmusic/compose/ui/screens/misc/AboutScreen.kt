@@ -22,7 +22,9 @@ import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Music
+import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
@@ -33,22 +35,26 @@ import com.suchmusic.compose.ui.components.PageScaffold
 import com.suchmusic.compose.ui.nav.NavController
 
 private val Highlights = listOf(
-    "NexioUI 液态玻璃设计：四档材质、G2 连续圆角、动态取色、弹簧回弹",
-    "猜你想听：本机 Qwen3-0.6B 小模型预测，离线推理、画像不上传",
+    "NexioUI 0.2.5 液态玻璃设计：四档材质、G2 连续圆角、按需采样、弹簧回弹",
+    "猜你想听：协同相似歌曲 + 时段画像 + 实时不感兴趣学习，可选叠加本机 Qwen3-0.6B（空闲自动卸载）",
+    "多音源与跨源回退：网易云 EAPI 加密接口 + 酷狗概念版/标准版，实时搜索联想与双向完整版回退",
     "灵动岛歌词：通知栏 / 锁屏与小米超级岛、vivo 原子岛同步当前歌词",
-    "后台播放：前台服务 + 媒体通知 + 锁屏与蓝牙控制",
-    "歌词：LRC 解析、翻译配对、自动居中滚动、点句跳转",
+    "后台播放：前台服务 + 媒体通知 + 锁屏与蓝牙控制，轻量低内存封面与异步存储",
+    "歌词：LRC 解析、翻译配对、渐隐滚动、点句跳转与底部迷你预览",
     "本地音乐：MediaStore 扫描，和在线歌曲共用队列与自建歌单",
-    "系统均衡器预设实时生效；应用内检查更新与 APK 安装",
 )
 
 @Composable
 fun AboutScreen(nav: NavController) {
-    PageScaffold(title = "关于", onBack = { nav.pop() }) { behavior, pads ->
+    PageScaffold(title = "关于", onBack = { nav.pop() }, recordKey = "about") { behavior, pads ->
         val listState = rememberLazyListState()
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().scrollEdge(listState, behavior),
+            modifier = Modifier
+                .fillMaxSize()
+                .overScrollVertical()
+                .scrollEndHaptic()
+                .scrollEdge(listState, behavior),
             contentPadding = pads,
         ) {
             item(key = "about-hero") {

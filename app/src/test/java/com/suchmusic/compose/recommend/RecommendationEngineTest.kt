@@ -182,4 +182,50 @@ class RecommendationEngineTest {
         assertFalse(rec.songs.any { it.origin.contains("常听歌手") })
         dir.deleteRecursively()
     }
+
+    @Test
+    fun `dislike removes song immediately and excludes it on next generate while similarSongs recall works`() = runTest {
+        val prefs = MemoryKeyValueStore()
+        val history = PlayHistoryStore(MemoryKeyValueStore())
+        val library = LibraryStore(prefs)
+        val feedback = com.suchmusic.compose.data.store.TasteFeedbackStore(MemoryKeyValueStore())
+        val now = System.currentTimeMillis()
+
+        repeat(6) {
+            history.recordStart(jayQingtian, hour = 22, now = now - it * 1000L)
+            history.recordFinish(jayQingtian.key, 0.95)
+        }
+        library.toggleLike(jayQingtian)
+
+        val simiTrack = song(501, "修炼爱情", "林俊杰", "因你而在")
+        val sourceWithSimi = object : RecommendationSource by fakeSource {
+            override suspend fun similarSongs(songId: String, limit: Int): List<Song> = listOf(simiTrack)
+            override suspend fun artistTopSongs(artistId: String): List<Song> = listOf(jayJiekou, jayGeqian)
+        }
+
+        val dir = Files.createTempDirectory("suchmusic-models-simi").toFile()
+        val modelManager = ModelManager(File(dir, "models"), kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined))
+        val cache = RecommendationStore(prefs, library)
+        val engine = RecommendationEngine(
+            source = sourceWithSimi,
+            history = history,
+            library = library,
+            models = modelManager,
+            cache = cache,
+            uiDispatcher = Dispatchers.Unconfined,
+            feedback = feedback,
+        )
+
+        val first = engine.generate(preferredTag = "治愈") {}.getOrThrow()
+        assertTrue(first.tags.contains("治愈"))
+        assertTrue(first.songs.any { it.song.id == "501" })
+
+        val toDislike = first.songs.first().song
+        engine.dislike(toDislike)
+        assertTrue(engine.cached.value!!.songs.none { it.song.key == toDislike.key })
+
+        val second = engine.generate {}.getOrThrow()
+        assertTrue(second.songs.none { it.song.name == toDislike.name })
+        dir.deleteRecursively()
+    }
 }
